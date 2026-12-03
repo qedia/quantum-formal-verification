@@ -1,7 +1,7 @@
 import Mathlib.Algebra.BigOperators.Fin
 
 /-!
-# Guarded partial sums over `Fin k`
+# Guarded partial sums and suffixes over `Fin k`
 
 The bigop automation every *staged* derivation of this library needs: a loop
 that runs `m` of its `k` iterations has accumulated the **guarded** sum
@@ -16,7 +16,8 @@ This is the Lean counterpart of the mathcomp/CoqQ bigop toolkit that CoqQ's
   `big_mkcond`: a filtered big operator written as a full sum;
 * `sum_ite_lt_zero` is the degenerate `big_pred0`;
 * `sum_ite_lt_of_le` is `big_ord_widen` / `eq_bigl` at an always-true guard;
-* `sum_ite_lt_succ` is `big_ord_recr` (peel the last index) with `big_split`.
+* `sum_ite_lt_succ` is `big_ord_recr` (peel the last index) with `big_split`;
+* `sum_ite_le_eq_head_add_tail` splits a suffix into its head and an offset tail.
 
 Everything is stated over an arbitrary `AddCommMonoid`, mentions no quantum
 object at all, and is reused by the QFT phase ladder (`qftLadderSum`,
@@ -64,5 +65,42 @@ theorem sum_ite_lt_succ (f : Fin k → M) {m : ℕ} (hm : m < k) :
   rw [Finset.sum_congr rfl fun j _ => hsplit j, Finset.sum_add_distrib]
   congr 1
   rw [Finset.sum_ite_eq' univ (⟨m, hm⟩ : Fin k) f, if_pos (mem_univ _)]
+
+/-- Split a guarded suffix into its first summand and its remaining summands,
+reindexed from zero. The summand is arbitrary; only the finite indices change. -/
+theorem sum_ite_le_eq_head_add_tail (f : Fin k → M) {i : ℕ} (hi : i < k) :
+    (∑ t : Fin k, if i ≤ (t : ℕ) then f t else 0) =
+      f ⟨i, hi⟩ + ∑ j : Fin (k - 1 - i),
+        f ⟨i + 1 + (j : ℕ), by have := j.isLt; omega⟩ := by
+  let shift : Fin (k - 1 - i) → Fin k :=
+    fun j => ⟨i + 1 + (j : ℕ), by have := j.isLt; omega⟩
+  have hset : (univ.filter fun t : Fin k => i ≤ (t : ℕ)) =
+      insert (⟨i, hi⟩ : Fin k) (univ.image shift) := by
+    ext t
+    simp only [mem_filter, mem_univ, true_and, mem_insert, mem_image]
+    constructor
+    · intro ht
+      rcases eq_or_lt_of_le ht with h | h
+      · exact Or.inl (Fin.ext h.symm)
+      · refine Or.inr ⟨⟨(t : ℕ) - i - 1, by have := t.isLt; omega⟩, ?_⟩
+        apply Fin.ext
+        change i + 1 + ((t : ℕ) - i - 1) = (t : ℕ)
+        omega
+    · rintro (rfl | ⟨j, rfl⟩)
+      · exact le_rfl
+      · change i ≤ i + 1 + (j : ℕ)
+        omega
+  have hnot : (⟨i, hi⟩ : Fin k) ∉ univ.image shift := by
+    rintro h
+    obtain ⟨j, _, hj⟩ := mem_image.mp h
+    have hv := congrArg Fin.val hj
+    change i + 1 + (j : ℕ) = i at hv
+    omega
+  rw [← Finset.sum_filter, hset, Finset.sum_insert hnot]
+  congr 1
+  exact Finset.sum_image (fun a _ b _ h => Fin.ext (by
+    have hv := congrArg Fin.val h
+    change i + 1 + (a : ℕ) = i + 1 + (b : ℕ) at hv
+    omega))
 
 end Qhl

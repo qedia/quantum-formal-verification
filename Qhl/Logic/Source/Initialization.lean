@@ -37,7 +37,7 @@ private theorem singleIdx_default (q : L) :
 
 /-- The printed adjoint sum, with the summation variable a value of the cell,
 not a basis index of an arbitrary finite block. -/
-theorem SourceAssertion.initSingle_op (A : SourceAssertion σT D) (q : σT → L)
+theorem CQAssertion.initSingle_op (A : CQAssertion σT D) (q : σT → L)
     (σ : σT) :
     (A.initPreSource (fun σ => (Reg.single (q σ)).sig)).quantum.op σ =
       ∑ n : D (q σ), initMatrixUnit (q σ) n default ∘ₗ A.quantum.op σ ∘ₗ
@@ -52,15 +52,15 @@ theorem SourceAssertion.initSingle_op (A : SourceAssertion σT D) (q : σT → L
   rfl
 
 /-- Axiom-Init for partial source derivations. The operator formula is
-`SourceAssertion.initSingle_op`; classical condition and domain are retained. -/
-theorem SourceDerivPar.axiomInit (A : SourceAssertion σT D) (q : σT → L) :
-    SourceDerivPar (A.initPreSource (fun σ => (Reg.single (q σ)).sig))
+`CQAssertion.initSingle_op`; classical condition and domain are retained. -/
+theorem ParDerivable.axiomInit (A : CQAssertion σT D) (q : σT → L) :
+    ParDerivable (A.initPreSource (fun σ => (Reg.single (q σ)).sig))
       (.init (fun σ => (Reg.single (q σ)).sig)) A :=
   .initProg _ A
 
 /-- Axiom-Init for total source derivations. -/
-theorem SourceDerivTot.axiomInit (A : SourceAssertion σT D) (q : σT → L) :
-    SourceDerivTot (A.initPreSource (fun σ => (Reg.single (q σ)).sig))
+theorem TotDerivable.axiomInit (A : CQAssertion σT D) (q : σT → L) :
+    TotDerivable (A.initPreSource (fun σ => (Reg.single (q σ)).sig))
       (.init (fun σ => (Reg.single (q σ)).sig)) A :=
   .initProg _ A
 
@@ -70,21 +70,21 @@ def Prog.initSingles : List (σT → L) → Prog σT D
   | q :: qs => .seq (.init (fun σ => (Reg.single (q σ)).sig)) (initSingles qs)
 
 /-- Backward predicate of the singleton sequence, including its empty case. -/
-noncomputable def SourceAssertion.initSinglesPre (A : SourceAssertion σT D) :
-    List (σT → L) → SourceAssertion σT D
+noncomputable def CQAssertion.initSinglesPre (A : CQAssertion σT D) :
+    List (σT → L) → CQAssertion σT D
   | [] => A
   | q :: qs => (A.initSinglesPre qs).initPreSource (fun σ => (Reg.single (q σ)).sig)
 
 /-- The macro uses only singleton instances of Axiom-Init, Seq, and Skip. -/
-theorem SourceDerivPar.initSingles (A : SourceAssertion σT D) (qs : List (σT → L)) :
-    SourceDerivPar (A.initSinglesPre qs) (Prog.initSingles qs) A := by
+theorem ParDerivable.initSingles (A : CQAssertion σT D) (qs : List (σT → L)) :
+    ParDerivable (A.initSinglesPre qs) (Prog.initSingles qs) A := by
   induction qs with
   | nil => exact .skip A
   | cons q qs ih => exact .seq (.axiomInit _ q) ih
 
 /-- Total-correctness derivation of the same singleton macro. -/
-theorem SourceDerivTot.initSingles (A : SourceAssertion σT D) (qs : List (σT → L)) :
-    SourceDerivTot (A.initSinglesPre qs) (Prog.initSingles qs) A := by
+theorem TotDerivable.initSingles (A : CQAssertion σT D) (qs : List (σT → L)) :
+    TotDerivable (A.initSinglesPre qs) (Prog.initSingles qs) A := by
   induction qs with
   | nil => exact .skip A
   | cons q qs ih => exact .seq (.axiomInit _ q) ih
@@ -97,13 +97,13 @@ theorem Prog.initSingles_preservesParameters (qs : List (σT → L))
   | nil => trivial
   | cons q qs ih => exact ⟨trivial, ih⟩
 
-@[simp] theorem SourceAssertion.initSinglesPre_classical (A : SourceAssertion σT D)
+@[simp] theorem CQAssertion.initSinglesPre_classical (A : CQAssertion σT D)
     (qs : List (σT → L)) : (A.initSinglesPre qs).classical = A.classical := by
   induction qs with
   | nil => rfl
   | cons q qs ih => exact ih
 
-@[simp] theorem SourceAssertion.initSinglesPre_defined (A : SourceAssertion σT D)
+@[simp] theorem CQAssertion.initSinglesPre_defined (A : CQAssertion σT D)
     (qs : List (σT → L)) : (A.initSinglesPre qs).defined = A.defined := by
   induction qs with
   | nil => rfl
@@ -113,13 +113,13 @@ theorem Prog.initSingles_preservesParameters (qs : List (σT → L))
 def initSingleCells (qs : List (σT → L)) (σ : σT) : Finset L :=
   (qs.map (fun q => q σ)).toFinset
 
-@[simp] theorem SourceAssertion.initPreSource_empty (A : SourceAssertion σT D) :
+@[simp] theorem CQAssertion.initPreSource_empty (A : CQAssertion σT D) :
     A.initPreSource (fun _ => ∅) = A := by
   cases A
   simp only [initPreSource, Assn.initPre_empty]
 
 /-- The block transformer factors into two disjoint reset transformers. -/
-theorem SourceAssertion.initPreSource_union (A : SourceAssertion σT D)
+theorem CQAssertion.initPreSource_union (A : CQAssertion σT D)
     (S T : σT → Finset L) (hd : ∀ σ, Disjoint (S σ) (T σ)) :
     (A.initPreSource T).initPreSource S = A.initPreSource (fun σ => S σ ∪ T σ) := by
   cases A
@@ -127,7 +127,7 @@ theorem SourceAssertion.initPreSource_union (A : SourceAssertion σT D)
 
 /-- Actual backward-transformer equality between a block reset and sequential
 single-variable resets. Distinctness is pointwise: addresses may depend on σ. -/
-theorem SourceAssertion.initSinglesPre_eq_block (A : SourceAssertion σT D)
+theorem CQAssertion.initSinglesPre_eq_block (A : CQAssertion σT D)
     (qs : List (σT → L)) (hd : ∀ σ, (qs.map (fun q => q σ)).Nodup) :
     A.initSinglesPre qs = A.initPreSource (initSingleCells qs) := by
   induction qs with
@@ -148,16 +148,16 @@ theorem SourceAssertion.initSinglesPre_eq_block (A : SourceAssertion σT D)
 
 /-- The existing finite-block precondition derives the singleton macro using
 only singleton Axiom-Init, Seq, and Skip. -/
-theorem SourceDerivPar.initBlockMacro (A : SourceAssertion σT D)
+theorem ParDerivable.initBlockMacro (A : CQAssertion σT D)
     (qs : List (σT → L)) (hd : ∀ σ, (qs.map (fun q => q σ)).Nodup) :
-    SourceDerivPar (A.initPreSource (initSingleCells qs)) (Prog.initSingles qs) A := by
+    ParDerivable (A.initPreSource (initSingleCells qs)) (Prog.initSingles qs) A := by
   rw [← A.initSinglesPre_eq_block qs hd]
   exact .initSingles A qs
 
 /-- Total-correctness version of the finite-block macro correspondence. -/
-theorem SourceDerivTot.initBlockMacro (A : SourceAssertion σT D)
+theorem TotDerivable.initBlockMacro (A : CQAssertion σT D)
     (qs : List (σT → L)) (hd : ∀ σ, (qs.map (fun q => q σ)).Nodup) :
-    SourceDerivTot (A.initPreSource (initSingleCells qs)) (Prog.initSingles qs) A := by
+    TotDerivable (A.initPreSource (initSingleCells qs)) (Prog.initSingles qs) A := by
   rw [← A.initSinglesPre_eq_block qs hd]
   exact .initSingles A qs
 
@@ -177,17 +177,17 @@ theorem initBlockSelectors_nodup (S : Finset L) (σ : σT) :
 
 /-- Every finite block, including the empty block, has a source singleton
 macro derivation with exactly the block reset precondition. -/
-theorem SourceDerivPar.initFiniteBlock (A : SourceAssertion σT D) (S : Finset L) :
-    SourceDerivPar (A.initPreSource (fun _ => S))
+theorem ParDerivable.initFiniteBlock (A : CQAssertion σT D) (S : Finset L) :
+    ParDerivable (A.initPreSource (fun _ => S))
       (Prog.initSingles (initBlockSelectors S)) A := by
   simpa only [initSingleCells_blockSelectors] using
-    SourceDerivPar.initBlockMacro A (initBlockSelectors S) (initBlockSelectors_nodup S)
+    ParDerivable.initBlockMacro A (initBlockSelectors S) (initBlockSelectors_nodup S)
 
-theorem SourceDerivTot.initFiniteBlock (A : SourceAssertion σT D) (S : Finset L) :
-    SourceDerivTot (A.initPreSource (fun _ => S))
+theorem TotDerivable.initFiniteBlock (A : CQAssertion σT D) (S : Finset L) :
+    TotDerivable (A.initPreSource (fun _ => S))
       (Prog.initSingles (initBlockSelectors S)) A := by
   simpa only [initSingleCells_blockSelectors] using
-    SourceDerivTot.initBlockMacro A (initBlockSelectors S) (initBlockSelectors_nodup S)
+    TotDerivable.initBlockMacro A (initBlockSelectors S) (initBlockSelectors_nodup S)
 
 /-- A finite scan resets precisely the cells selected in the unchanged store.
 The branches allow the selected block to have a different size in each store. -/
@@ -197,10 +197,10 @@ def Prog.initSelected (S : σT → Finset L) : List L → Prog σT D
       (.seq (.init (fun _ => (Reg.single q).sig)) (initSelected S qs))
       (initSelected S qs)
 
-private theorem initPreSource_branch (A : SourceAssertion σT D)
+private theorem initPreSource_branch (A : CQAssertion σT D)
     (U V : σT → Finset L) (φ : σT → Prop)
     (hc : ∀ σ, φ σ → A.classical σ) (he : ∀ σ, φ σ → U σ = V σ) :
-    SourceAssertion.Entails ((A.initPreSource U).withClassical φ) (A.initPreSource V) := by
+    CQAssertion.Entails ((A.initPreSource U).withClassical φ) (A.initPreSource V) := by
   refine ⟨hc, ?_⟩
   intro σ hσ
   refine ⟨Iff.rfl, fun _ => ?_⟩
@@ -210,15 +210,15 @@ private theorem initPreSource_branch (A : SourceAssertion σT D)
 
 /-- Correspondence for an arbitrary store-dependent subset of a duplicate-free
 finite scan. The proof uses singleton initialization, conditional, Seq and Skip. -/
-theorem initSelected_derivations (A : SourceAssertion σT D) (S : σT → Finset L)
+theorem initSelected_derivations (A : CQAssertion σT D) (S : σT → Finset L)
     (qs : List L) (hd : qs.Nodup) :
-    SourceDerivPar (A.initPreSource (fun σ => S σ ∩ qs.toFinset))
+    ParDerivable (A.initPreSource (fun σ => S σ ∩ qs.toFinset))
       (Prog.initSelected S qs) A ∧
-    SourceDerivTot (A.initPreSource (fun σ => S σ ∩ qs.toFinset))
+    TotDerivable (A.initPreSource (fun σ => S σ ∩ qs.toFinset))
       (Prog.initSelected S qs) A := by
   induction qs with
   | nil =>
-    simpa [Prog.initSelected] using And.intro (SourceDerivPar.skip A) (SourceDerivTot.skip A)
+    simpa [Prog.initSelected] using And.intro (ParDerivable.skip A) (TotDerivable.skip A)
   | cons q qs ih =>
     obtain ⟨hnot, htail⟩ := List.nodup_cons.mp hd
     obtain ⟨hp, ht⟩ := ih htail
@@ -256,12 +256,12 @@ theorem initSelected_derivations (A : SourceAssertion σT D) (S : σT → Finset
           · exact ⟨hj, ht⟩
         · rintro ⟨hj, ht⟩
           exact ⟨hj, Or.inr ht⟩)
-    rw [← SourceAssertion.initPreSource_union A _ T hdisj] at hyes
+    rw [← CQAssertion.initPreSource_union A _ T hdisj] at hyes
     constructor
-    · apply SourceDerivPar.cond b
+    · apply ParDerivable.cond b
       · exact .conseq hyes (.seq (.axiomInit _ (fun _ => q)) hp) (A.entails_refl)
       · exact .conseq hno hp (A.entails_refl)
-    · apply SourceDerivTot.cond b
+    · apply TotDerivable.cond b
       · exact .conseq hyes (.seq (.axiomInit _ (fun _ => q)) ht) (A.entails_refl)
       · exact .conseq hno ht (A.entails_refl)
 
@@ -269,16 +269,16 @@ theorem initSelected_derivations (A : SourceAssertion σT D) (S : σT → Finset
 noncomputable def Prog.initDynamicBlock (S : σT → Finset L) : Prog σT D :=
   Prog.initSelected S (Finset.univ : Finset L).toList
 
-theorem SourceDerivPar.initDynamicBlock (A : SourceAssertion σT D)
+theorem ParDerivable.initDynamicBlock (A : CQAssertion σT D)
     (S : σT → Finset L) :
-    SourceDerivPar (A.initPreSource S) (Prog.initDynamicBlock S) A := by
+    ParDerivable (A.initPreSource S) (Prog.initDynamicBlock S) A := by
   simpa [Prog.initDynamicBlock] using
     (initSelected_derivations A S (Finset.univ : Finset L).toList
       (Finset.univ.nodup_toList)).1
 
-theorem SourceDerivTot.initDynamicBlock (A : SourceAssertion σT D)
+theorem TotDerivable.initDynamicBlock (A : CQAssertion σT D)
     (S : σT → Finset L) :
-    SourceDerivTot (A.initPreSource S) (Prog.initDynamicBlock S) A := by
+    TotDerivable (A.initPreSource S) (Prog.initDynamicBlock S) A := by
   simpa [Prog.initDynamicBlock] using
     (initSelected_derivations A S (Finset.univ : Finset L).toList
       (Finset.univ.nodup_toList)).2
@@ -332,14 +332,14 @@ theorem Assn.initSelectedPre_eq_block (A : Assn σT D) (S : σT → Finset L)
 
 /-- Resets and membership tests preserve the classical condition and domain;
 the quantum part is the recursive conditional/singleton transformer. -/
-noncomputable def SourceAssertion.initSelectedPre (A : SourceAssertion σT D)
-    (S : σT → Finset L) (qs : List L) : SourceAssertion σT D where
+noncomputable def CQAssertion.initSelectedPre (A : CQAssertion σT D)
+    (S : σT → Finset L) (qs : List L) : CQAssertion σT D where
   classical := A.classical
   defined := A.defined
   quantum := A.quantum.initSelectedPre S qs
 
 /-- Equality of all three source assertion components for the finite scan. -/
-theorem SourceAssertion.initSelectedPre_eq_block (A : SourceAssertion σT D)
+theorem CQAssertion.initSelectedPre_eq_block (A : CQAssertion σT D)
     (S : σT → Finset L) (qs : List L) (hd : qs.Nodup) :
     A.initSelectedPre S qs = A.initPreSource (fun σ => S σ ∩ qs.toFinset) := by
   cases A
@@ -347,7 +347,7 @@ theorem SourceAssertion.initSelectedPre_eq_block (A : SourceAssertion σT D)
 
 /-- Scanning the whole finite world gives exactly the existing dynamic-block
 precondition, including stores selecting an empty block or differing sizes. -/
-theorem SourceAssertion.initDynamicBlockPre_eq (A : SourceAssertion σT D)
+theorem CQAssertion.initDynamicBlockPre_eq (A : CQAssertion σT D)
     (S : σT → Finset L) :
     A.initSelectedPre S (Finset.univ : Finset L).toList = A.initPreSource S := by
   simpa using A.initSelectedPre_eq_block S (Finset.univ : Finset L).toList

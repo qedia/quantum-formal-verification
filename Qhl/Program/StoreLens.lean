@@ -56,6 +56,27 @@ def Prog.mapStore (l : StoreLens σT' σT) : Prog σT D → Prog σT' D
   | .ite b P₁ P₀ => .ite (fun σ' => b (l.get σ')) (P₁.mapStore l) (P₀.mapStore l)
   | .while b P => .while (fun σ' => b (l.get σ')) (P.mapStore l)
 
+/-- Two store transports cancel when their composed reads and writes are the
+identity. No lens laws beyond these two cancellation conditions are needed. -/
+theorem Prog.mapStore_cancel (P : Prog σT D)
+    (l : StoreLens σT' σT) (r : StoreLens σT σT')
+    (hget : ∀ s, l.get (r.get s) = s)
+    (hput : ∀ s t, r.put s (l.put (r.get s) t) = t) :
+    (P.mapStore l).mapStore r = P := by
+  have hread : (fun s => l.get (r.get s)) = id := funext hget
+  induction P with
+  | unitary k reg U =>
+      exact congrArg (fun f : σT → σT =>
+        Prog.unitary k (fun s => reg (f s)) (fun s => U (f s))) hread
+  | measure m k reg M upd =>
+      simpa only [Prog.mapStore, hput, id_eq] using
+        congrArg (fun f : σT → σT => Prog.measure m k
+          (fun s => reg (f s)) (fun s => M (f s)) (fun i s => upd i (f s))) hread
+  | seq P Q ihP ihQ => simp only [Prog.mapStore, ihP, ihQ]
+  | ite b P Q ihP ihQ => simp only [Prog.mapStore, hget, ihP, ihQ]
+  | «while» b P ih => simp only [Prog.mapStore, hget, ih]
+  | _ => simp only [Prog.mapStore, hget, hput]
+
 /-- The transport commutes with the `for`-fold: a `for`-loop of fragments maps
 to the `for`-loop of the mapped fragments. -/
 theorem Prog.mapStore_forProg (l : StoreLens σT' σT) {ι : Type*} (li : List ι)

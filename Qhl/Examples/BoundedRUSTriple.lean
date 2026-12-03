@@ -6,7 +6,7 @@ import Qhl.Gate.PaetznickSvore
 
 The bounded repeat-until-success case study, factored as the synthesis
 literature factors it: the **generic** bounded-RUS theorem
-(`Qhl/Logic/HeraldedRUS.lean`) is instantiated at the **concrete** smallest
+(`Qhl/Logic/HeraldedRUSSource.lean`) is instantiated at the **concrete** smallest
 circuit of the Paetznick–Svore database (arXiv:1311.1074, Fig. 8: one ancilla,
 two `T` gates, two `CNOT`s, three Hadamards —
 `Qhl/Gate/PaetznickSvore.lean`). The program, over the store
@@ -46,9 +46,9 @@ its own witness.
 
 ## The triple
 
-Using the encoded `QHL⁺_tot` axioms and the source loop rule
-`DerivTot.whileLoopSource` with integer variant `t = N − k`: definite
-termination, with separate invariant and identity-decrease premises (the unbounded
+Using the encoded `Qhl⁺_tot` axioms and the source loop rule
+`TotDerivable.whileLoop` with integer variant `t = N − k` and a joint
+product-store invariant/decrease premise (the unbounded
 almost-surely-terminating rendering is the retained `RUSTriple.lean`):
 
 ```
@@ -111,12 +111,12 @@ variable {ψ₀ : 𝕢}
 
 /-- **The bounded RUS derivation**, in the encoded system: the
 generic derivation — two initialising assignments, then the ranked loop
-(`DerivTot.whileLoopSource`, variant `N − k`) — instantiated by the condition
+(`TotDerivable.whileLoop`, variant `N − k`) — instantiated by the condition
 witness `hbPS`. -/
 theorem boundedRusDeriv (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) :
-    DerivTot (heraldPre ψ₀ hψ₀) (boundedRusProg N)
-      ((Jher vPS ψ₀ hψ₀).mandNot (guard N)) :=
-  heraldedRusDeriv wPS vPS hψ₀ hbPS N
+    TotDerivable (preSyntax ψ₀).toSource (boundedRusProg N)
+      ((sourceInvariantSyntax vPS ψ₀).loopExit (guard N)).toSource :=
+  heraldedRusSourceDeriv wPS vPS hψ₀ hbPS N
 
 /-- **The bounded RUS triple**, for every unit data ket `ψ₀` and every cap `N`:
 
@@ -126,12 +126,12 @@ theorem boundedRusDeriv (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) :
 
 with `V = (1 + i√2 X)/√3` inside the postcondition's success branch.
 Semantics: the density-matrix / effect one, so this quantifies over **all** ρ.
-Termination is **ranked** (variant `N − k`) — closed by `DerivTot.whileLoopSource`,
+The source loop uses variant `N − k` and `TotDerivable.whileLoop`,
 with no meta / almost-sure rule. -/
 theorem boundedRusValid (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) :
     validTot (heraldPre ψ₀ hψ₀) (boundedRusProg N)
       ((Jher vPS ψ₀ hψ₀).mandNot (guard N)) :=
-  (boundedRusDeriv hψ₀ N).sound
+  heraldedRusValid wPS vPS hψ₀ hbPS N
 
 /-! ## §4. Non-vacuity -/
 
@@ -159,10 +159,10 @@ The paper's reading "each repetition fails with probability `|β|² = 1/4`, so
 the residual all-failure mass after `N` repetitions is `4^{−N}`" was informal
 (the
 audit's P3). It is now a theorem of the encoded system: the generic
-success-probability triple of `Qhl/Logic/HeraldedRUS.lean` §8, instantiated
+positive-bound success triple of `Qhl/Logic/HeraldedRUSSource.lean`, instantiated
 at the Fig. 8 block — the precondition is the intended-input effect scaled by
-`1 − ‖β‖^{2N} = 1 − 4^{−N}` (via `|β|² = 1/4`), the postcondition the
-success projector masked by `m = 0`. -/
+`1 − ‖β‖^{2N} = 1 − 4^{−N}` (via `|β|² = 1/4`), with classical
+postcondition `m = 0` and the success projector. -/
 
 /-- The failure amplitude is subnormalised, `‖β‖ ≤ 1` — from the derived
 normalisation `|α|² + |β|² = 1`. -/
@@ -180,31 +180,6 @@ theorem successPreQ_op (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) (σ : Store) :
       = ((1 - (1 / 4 : ℝ) ^ N : ℝ) : ℂ) •
           (outerLM (gv q0 ψ₀) (gv q0 ψ₀) + outerLM (gv q1 ψ₀) (gv q1 ψ₀)) := by
   rw [heraldPreQ_op, succFloor_betaPS]
-
-/-- **The success-probability derivation** at the Fig. 8 block: the generic
-quantitative derivation (same seven-node tree, quantitative invariant,
-ranked loop), instantiated by the condition witness `hbPS`. -/
-theorem boundedRusSuccessDeriv (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) :
-    DerivTot (heraldPreQ betaPS norm_betaPS_le_one N ψ₀ hψ₀) (boundedRusProg N)
-      (succPost vPS ψ₀ hψ₀) :=
-  heraldedRusSuccessDeriv wPS vPS norm_betaPS_le_one hψ₀ hbPS N
-
-/-- **The success-probability triple, formal** — the paper's informal
-`1 − 4^{−N}` claim internalized (audit P3):
-
-```
-⊨tot { (1 − 4^{−N}) · (1ₐ ⊗ ∣ψ₀⟩⟨ψ₀∣) }  boundedRusProg N
-     { [m = 0] · ∣0 ⊗ Vψ₀⟩⟨0 ⊗ Vψ₀∣ } ,
-```
-
-so on the intended input the loop succeeds (`m = 0`, data wire
-carrying `V ψ₀`) with probability at least `1 − 4^{−N}`. The derivation uses
-summed measurement, masked-effect consequence, and the source total-loop
-rule with variant `N − k`. -/
-theorem boundedRusSuccess (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) :
-    validTot (heraldPreQ betaPS norm_betaPS_le_one N ψ₀ hψ₀) (boundedRusProg N)
-      (succPost vPS ψ₀ hψ₀) :=
-  (boundedRusSuccessDeriv hψ₀ N).sound
 
 /-- **Tightness of the constant at the intended input**: the precondition's
 expectation in the concrete input state `∣0⟩ₐ ⊗ ψ₀` (armed store) is exactly
@@ -224,88 +199,68 @@ theorem boundedRusSuccessPre_expect (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) :
 
 /-! ## Source-rule derivations of the two bounded triples -/
 
-/-- The first bounded triple in the source system; its measurement selects all outcomes. -/
-theorem boundedRusSourceDeriv (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) :
-    SourceDerivTot (SourceAssertion.ofAssn (heraldPre ψ₀ hψ₀) (fun _ => True))
-      (boundedRusProg N)
-      ((sourceInvariant vPS ψ₀ hψ₀).withClassical
-        (fun σ => True ∧ guard N σ = false)) :=
-  heraldedRusSourceDeriv wPS vPS hψ₀ hbPS N
-
-/-- Soundness of the first source derivation recovers the original semantic triple. -/
-theorem boundedRusSourceValid (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) :
-    validTot (heraldPre ψ₀ hψ₀) (boundedRusProg N)
-      ((Jher vPS ψ₀ hψ₀).mandNot (guard N)) := by
-  have hp : ((sourceInvariant vPS ψ₀ hψ₀).withClassical
-      (fun σ => True ∧ guard N σ = false)).toAssn =
-      (Jher vPS ψ₀ hψ₀).mandNot (guard N) := by
-    apply Assn.ext
-    funext σ
-    by_cases hg : guard N σ = false <;>
-      simp [sourceInvariant, SourceAssertion.ofAssn, SourceAssertion.withClassical,
-        SourceAssertion.toAssn, Assn.mandNot, Assn.mask, hg] <;> rfl
-  simpa only [SourceAssertion.toAssn_ofAssn_true, hp] using
-    (boundedRusSourceDeriv hψ₀ N).sound
-
 /-- The quantitative source proof retains the explicit classical success postcondition.
 The last failure is omitted because its quantitative effect is zero. -/
 theorem boundedRusSuccessSourceDeriv (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) (hN : 0 < N) :
-    SourceDerivTot
-      (SourceAssertion.ofAssn
-        (heraldPreQ betaPS norm_betaPS_le_one N ψ₀ hψ₀) (fun _ => True))
-      (boundedRusProg N) (sourceSuccessPost vPS ψ₀ hψ₀) :=
+    TotDerivable (preQSyntax ψ₀ betaPS norm_betaPS_le_one N).toSource
+      (boundedRusProg N) (successSyntax vPS ψ₀).toSource :=
   heraldedRusSuccessSourceDeriv wPS vPS norm_betaPS_le_one hψ₀ hbPS N hN
 
 /-- The second source derivation has the original quantitative semantic interpretation. -/
 theorem boundedRusSuccessSourceValid (hψ₀ : ‖ψ₀‖ = 1) (N : ℕ) (hN : 0 < N) :
     validTot (heraldPreQ betaPS norm_betaPS_le_one N ψ₀ hψ₀) (boundedRusProg N)
       (succPost vPS ψ₀ hψ₀) := by
-  have hp : (sourceSuccessPost vPS ψ₀ hψ₀).toAssn = succPost vPS ψ₀ hψ₀ :=
-    SourceAssertion.toAssn_ofAssn _ _
-  simpa only [SourceAssertion.toAssn_ofAssn_true, hp] using
-    (boundedRusSuccessSourceDeriv hψ₀ N hN).sound
+  have h := boundedRusSuccessSourceDeriv hψ₀ N hN
+  rw [preQSyntax_toSource ψ₀ betaPS norm_betaPS_le_one hψ₀ N, successSyntax_toSource vPS ψ₀ hψ₀] at h
+  have hs := h.sound
+  rw [CQAssertion.toAssn_ofAssn_true, CQAssertion.toAssn_ofAssn] at hs
+  simpa only [succPost] using hs
 
 
 /-! ## Principal triples with a read-only classical bound
 
-The fixed-bound exports above are retained, including the zero-bound semantic
-case. These principal source triples use `(N, m, k) : ℕ × (Bool × ℕ)`, require
+The positive-bound success exports above and these principal source triples use `(N, m, k) : ℕ × (Bool × ℕ)`, require
 `N ≥ 1` classically, and use integer rank `N - k` under invariant `k ≤ N`.
 -/
 
-noncomputable def boundedRusClassicalProg : Prog ClassicalInput.Store D :=
+noncomputable def rusClassicalProg : Prog ClassicalInput.Store D :=
   ClassicalInput.prog wPS
 
-theorem boundedRusClassical_preserves_bound :
-    boundedRusClassicalProg.PreservesParameters Prod.fst :=
+theorem rusClassical_preserves_bound :
+    rusClassicalProg.PreservesParameters Prod.fst :=
   ClassicalInput.preserves_bound wPS
 
-theorem boundedRusClassicalSourceDeriv (hψ₀ : ‖ψ₀‖ = 1) :
-    SourceDerivTot (ClassicalInput.pre ψ₀ hψ₀) boundedRusClassicalProg
-      (ClassicalInput.post vPS ψ₀ hψ₀) :=
-  ClassicalInput.sourceDeriv wPS vPS hψ₀ hbPS
+theorem rusClassicalSourceDeriv (hψ₀ : ‖ψ₀‖ = 1) :
+    TotDerivable (ClassicalInput.preSyntax ψ₀).toSource rusClassicalProg
+      (ClassicalInput.postSyntax vPS ψ₀).toSource :=
+  ClassicalInput.formulaDeriv wPS vPS hψ₀ hbPS
 
-theorem boundedRusClassicalSourceValid (hψ₀ : ‖ψ₀‖ = 1) :
-    validTot (ClassicalInput.pre ψ₀ hψ₀).toAssn boundedRusClassicalProg
+theorem rusClassicalSourceValid (hψ₀ : ‖ψ₀‖ = 1) :
+    validTot (ClassicalInput.pre ψ₀ hψ₀).toAssn rusClassicalProg
       (ClassicalInput.post vPS ψ₀ hψ₀).toAssn :=
-  (boundedRusClassicalSourceDeriv hψ₀).sound
+  (rusClassicalSourceDeriv hψ₀).sound
 
-theorem boundedRusClassicalSuccessSourceDeriv (hψ₀ : ‖ψ₀‖ = 1) :
-    SourceDerivTot (ClassicalInput.preQ betaPS norm_betaPS_le_one ψ₀ hψ₀)
-      boundedRusClassicalProg (ClassicalInput.postQ vPS ψ₀ hψ₀) :=
-  ClassicalInput.sourceDerivQ wPS vPS norm_betaPS_le_one hψ₀ hbPS
+theorem rusClassicalSuccessSourceDeriv (hψ₀ : ‖ψ₀‖ = 1) :
+    TotDerivable (ClassicalInput.preQSyntax ψ₀ betaPS norm_betaPS_le_one).toSource
+      rusClassicalProg (ClassicalInput.postQSyntax vPS ψ₀).toSource :=
+  ClassicalInput.formulaDerivQ wPS vPS norm_betaPS_le_one hψ₀ hbPS
 
-theorem boundedRusClassicalSuccessSourceValid (hψ₀ : ‖ψ₀‖ = 1) :
+theorem rusClassicalSuccessSourceValid (hψ₀ : ‖ψ₀‖ = 1) :
     validTot (ClassicalInput.preQ betaPS norm_betaPS_le_one ψ₀ hψ₀).toAssn
-      boundedRusClassicalProg (ClassicalInput.postQ vPS ψ₀ hψ₀).toAssn :=
-  (boundedRusClassicalSuccessSourceDeriv hψ₀).sound
+      rusClassicalProg (ClassicalInput.postQ vPS ψ₀ hψ₀).toAssn :=
+  (rusClassicalSuccessSourceDeriv hψ₀).sound
 
 /-- The probability coefficient is evaluated at the input store's N. -/
 theorem classicalSuccessPreQ_op (hψ₀ : ‖ψ₀‖ = 1) (σ : ClassicalInput.Store) :
     (ClassicalInput.preQ betaPS norm_betaPS_le_one ψ₀ hψ₀).quantum.op σ =
       ((1 - (1 / 4 : ℝ) ^ σ.1 : ℝ) : ℂ) •
         (outerLM (gv q0 ψ₀) (gv q0 ψ₀) + outerLM (gv q1 ψ₀) (gv q1 ψ₀)) :=
-  successPreQ_op hψ₀ σ.1 σ.2
+  by
+    rw [ClassicalInput.preQ, Syntax.AssertionFormula.toSource_op_of_defined _ σ
+      (HeraldedRUS.probabilityFormula_defined ψ₀ hψ₀ betaPS norm_betaPS_le_one _ σ)]
+    simp only [Syntax.AssertionFormula.ambient, ClassicalInput.preQSyntax,
+      Syntax.QuantumPredicate.eval_extend, Syntax.QuantumPredicate.liftF_self, HeraldedRUS.probabilityFormula_eval,
+      succFloor_betaPS]
 
 end Qhl.BoundedRUS
 
@@ -313,16 +268,12 @@ end Qhl.BoundedRUS
 #print axioms Qhl.BoundedRUS.boundedRusDeriv
 #print axioms Qhl.BoundedRUS.hbPS
 #print axioms Qhl.BoundedRUS.boundedRusPre_expect_one
-#print axioms Qhl.BoundedRUS.boundedRusSuccessDeriv
-#print axioms Qhl.BoundedRUS.boundedRusSuccess
 #print axioms Qhl.BoundedRUS.boundedRusSuccessPre_expect
 
-#print axioms Qhl.BoundedRUS.boundedRusSourceDeriv
-#print axioms Qhl.BoundedRUS.boundedRusSourceValid
 #print axioms Qhl.BoundedRUS.boundedRusSuccessSourceDeriv
 #print axioms Qhl.BoundedRUS.boundedRusSuccessSourceValid
 
-#print axioms Qhl.BoundedRUS.boundedRusClassicalSourceDeriv
-#print axioms Qhl.BoundedRUS.boundedRusClassicalSourceValid
-#print axioms Qhl.BoundedRUS.boundedRusClassicalSuccessSourceDeriv
-#print axioms Qhl.BoundedRUS.boundedRusClassicalSuccessSourceValid
+#print axioms Qhl.BoundedRUS.rusClassicalSourceDeriv
+#print axioms Qhl.BoundedRUS.rusClassicalSourceValid
+#print axioms Qhl.BoundedRUS.rusClassicalSuccessSourceDeriv
+#print axioms Qhl.BoundedRUS.rusClassicalSuccessSourceValid

@@ -1,7 +1,7 @@
 import Qhl.Logic.Subroutine
 import Qhl.Logic.ProdChain
 
-/-! Product-state endpoints for the derived subroutine frame rule. -/
+/-! Product-state identities for embedded assertion effects. -/
 namespace Qhl
 open Finset
 
@@ -44,25 +44,5 @@ theorem Assn.embFrame_prodA {σT : Type*} (emb : L' ↪ L)
   rw [conj_isometryEquiv_outerLM, embHSp_prodV, tenf_outerLM]
   change (castH D (embRange_union_sdiff emb)).toLinearEquiv.conj (outerLM _ _) = _
   rw [conj_isometryEquiv_outerLM, ← prodV_split D (subset_univ (embRange emb)) ψ]
-
-/-- A product-state triple may be placed on any embedded register, preserving
-all product factors outside that register. -/
-theorem DerivTot.onReg_prodA {σT : Type*} (emb : L' ↪ L)
-    (ψ φ : ∀ i, EuclideanSpace ℂ (D i))
-    (hψ : ∀ i, ‖ψ i‖ = 1) (hφ : ∀ i, ‖φ i‖ = 1)
-    (hout : ∀ i ∈ univ \ embRange emb, ψ i = φ i)
-    {P : Prog σT (fun i => D (emb i))}
-    (h : DerivTot
-      (prodA (fun i => D (emb i)) (fun i => ψ (emb i)) (fun i => hψ (emb i))) P
-      (prodA (fun i => D (emb i)) (fun i => φ (emb i)) (fun i => hφ (emb i)))) :
-    DerivTot (prodA D ψ hψ) (P.onReg emb) (prodA D φ hφ) := by
-  have hv : prodV D (W := univ \ embRange emb) ψ
-      = prodV D (W := univ \ embRange emb) φ := prodV_congr D hout
-  have hf := DerivTot.embFrame_onReg (emb := emb)
-    (R := outerLM (prodV D (W := univ \ embRange emb) ψ)
-      (prodV D (W := univ \ embRange emb) ψ))
-    (hR := isEffect_outerLM_self (norm_prodV_eq_one ψ hψ)) h
-  rw [Assn.embFrame_prodA] at hf
-  simpa only [hv, Assn.embFrame_prodA] using hf
 
 end Qhl

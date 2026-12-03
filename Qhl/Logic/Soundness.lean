@@ -1,13 +1,13 @@
-import Qhl.Logic.Rules
+import Qhl.Logic.Assertion
 
 /-!
-# L-4 / L-5 / L-6: soundness of `QHL⁺_par` and `QHL⁺_tot`
+# L-4 / L-5 / L-6: soundness of `Qhl⁺_par` and `Qhl⁺_tot`
 
 Subgoals L-4–L-6 of spec 07 (paper arXiv:2412.09869 Thm 6.1, proof A.2).
 
 The model is spec 06's history semantics, untouched. Each rule gets one lemma
-following spec 07 §2.6–2.7, and `DerivPar.sound`/`DerivTot.sound` are plain
-inductions on the derivation.
+following spec 07 §2.6–2.7. Source partial and total soundness use these
+semantic lemmas in `Qhl.Logic.Source.RulesSoundness`.
 
 The two nontrivial arguments:
 
@@ -16,14 +16,10 @@ The two nontrivial arguments:
   bound the bounded value `Val` at every depth `N`, and that goes by strong
   induction on `N` through the seq decomposition of the unfolding
   `while b P ⟶ P ; while b P` (V4/V5). No iteration counting, no fuel.
-* **while (tot, combined-premise extension)** uses strong
+* **while (tot, joint natural-rank premise)** uses strong
   induction on the ranking value `t σ`: the premise's postcondition is masked
-  by `t · < n`, so every hand-over state is strictly smaller and the induction
-  hypothesis applies pointwise under `dSum`.
-* **while (tot, source rule)** combines the invariant and identity-predicate
-  semantic premises using preservation of all input mass. The classical
-  invariant supplies nonnegativity before conversion of the integer rank.
-  This uses the semantic lemma above, not a converse of soundness.
+  by `t · < n`, so every state contributing to that masked expectation has
+  smaller rank. The induction hypothesis applies pointwise under `dSum`.
 -/
 
 namespace Qhl
@@ -392,9 +388,8 @@ theorem validTot_while {b : σT → Bool} {J : Assn σT D} {P : Prog σT D} (t :
           rfl
   exact fun s => key (t s.cls) s rfl
 
-/-- The premise of `validTot_while` at `n`, with the mask on the precondition
-opened. This is the combined-premise extension, not the source rule's
-separate identity-predicate decrease premise. -/
+/-- The joint premise of the semantic theorem `validTot_while` at `n`,
+with the mask on the precondition opened. -/
 theorem validTot_while_premise_apply {b : σT → Bool} {J : Assn σT D} {P : Prog σT D}
     {t : σT → ℕ} {n : ℕ}
     (h : validTot ((J.mand b).mask fun σ => t σ = n) P (J.mask fun σ => t σ < n))
@@ -443,106 +438,26 @@ theorem PostH_mask_eq_of_mass_le {φ : σT → Prop} (A : Assn σT D)
   have hs := PostH_mask_split A φ c
   simpa [hAbad] using hs
 
-/-- Table 3's integer rank and independent identity decrease premises imply
-semantic total correctness. The integer lower bound is used only on the
-invariant's classical support, after combining the two body premises. -/
-theorem validTot_while_source {b : σT → Bool} {A : Assn σT D} {φ : σT → Prop}
-    {P : Prog σT D} (t : σT → ℤ)
-    (hbound : ∀ σ, φ σ → 0 ≤ t σ)
-    (hInv : validTot ((A.mask φ).mand b) P (A.mask φ))
-    (hRank : ∀ z : ℤ, validTot
-      ((Assn.one : Assn σT D).mask fun σ => φ σ ∧ b σ = true ∧ t σ = z)
-      P ((Assn.one : Assn σT D).mask fun σ => t σ < z)) :
-    validTot (A.mask φ) (.while b P) ((A.mask φ).mandNot b) := by
-  apply validTot_while (fun σ => (t σ).toNat)
-  intro n s
-  by_cases hφ : φ s.cls
-  · by_cases hb : b s.cls = true
-    · by_cases hn : (t s.cls).toNat = n
-      · rw [expectE_mask_of_pos hn, expectE_mand_of_true hb]
-        have hr := hRank (t s.cls) s
-        rw [expectE_mask_of_pos ⟨hφ, hb, rfl⟩, expectE_one] at hr
-        have heq := PostH_mask_eq_of_mass_le (A.mask φ) (Config.init P s) hr
-        have hi := hInv s
-        rw [expectE_mand_of_true hb, ← heq] at hi
-        refine hi.trans (PostH_mono
-          ((A.mask φ).mask fun σ => t σ < t s.cls).isPositive
-          ((A.mask φ).mask fun σ => (t σ).toNat < n).isPositive ?_ (Config.init P s))
-        intro σ
-        by_cases hp : φ σ
-        · by_cases ht : t σ < t s.cls
-          · have hnat : (t σ).toNat < n := by
-              have ha := Int.toNat_of_nonneg (hbound σ hp)
-              have hb' := Int.toNat_of_nonneg (hbound s.cls hφ)
-              omega
-            simp only [Assn.mask, if_pos ht, if_pos hnat]
-            exact le_rfl
-          · rw [Assn.mask_op_of_neg (φ := fun σ => t σ < t s.cls) ht]
-            exact (((A.mask φ).mask fun σ => (t σ).toNat < n).isEffect σ).1
-        · by_cases ht : t σ < t s.cls <;>
-            simp [Assn.mask, hp, ht]
-      · rw [expectE_mask_of_neg hn]
-        exact zero_le
-    · have hbf : b s.cls = false := by simpa using hb
-      by_cases hn : (t s.cls).toNat = n
-      · rw [expectE_mask_of_pos hn, expectE_mand_of_false hbf]
-        exact zero_le
-      · rw [expectE_mask_of_neg hn]
-        exact zero_le
-  · by_cases hn : (t s.cls).toNat = n
-    · rw [expectE_mask_of_pos hn]
-      by_cases hb : b s.cls = true
-      · rw [expectE_mand_of_true hb, expectE_mask_of_neg hφ]
-        exact zero_le
-      · rw [expectE_mand_of_false (by simpa using hb)]
-        exact zero_le
-    · rw [expectE_mask_of_neg hn]
-      exact zero_le
-
-/-! ## L-4: the soundness theorems (paper Thm 6.1) -/
-
-/-- **Soundness of `QHL⁺_par`** (paper Thm 6.1, partial half). -/
-theorem DerivPar.sound {A B : Assn σT D} {P : Prog σT D} (h : DerivPar A P B) :
-    validPar A P B := by
-  induction h with
-  | skip A => exact (validTot_skip A).validPar
-  | assign f A => exact (validTot_assign f A).validPar
-  | initProg S A => exact (validTot_init S A).validPar
-  | unitary r U A => exact (validTot_unitary r U A).validPar
-  | measure r M upd A => exact (validTot_measure r M upd A).validPar
-  | seq _ _ ih₁ ih₂ => exact validPar_seq ih₁ ih₂
-  | cond _ _ ih₁ ih₀ => exact validPar_cond ih₁ ih₀
-  | whileLoop _ ih => exact validPar_while ih
-  | conseq hA _ hB ih => exact validPar_conseq hA ih hB
-
-/-- **Soundness of `QHL⁺_tot`** (paper Thm 6.1, total half). -/
-theorem DerivTot.sound {A B : Assn σT D} {P : Prog σT D} (h : DerivTot A P B) :
-    validTot A P B := by
-  induction h with
-  | skip A => exact validTot_skip A
-  | assign f A => exact validTot_assign f A
-  | initProg S A => exact validTot_init S A
-  | unitary r U A => exact validTot_unitary r U A
-  | measure r M upd A => exact validTot_measure r M upd A
-  | seq _ _ ih₁ ih₂ => exact validTot_seq ih₁ ih₂
-  | cond _ _ ih₁ ih₀ => exact validTot_cond ih₁ ih₀
-  | whileLoop t _ ih => exact validTot_while t ih
-  | whileLoopSource t hbound _ _ ihInv ihRank =>
-      exact validTot_while_source t hbound ihInv ihRank
-  | conseq hA _ hB ih => exact validTot_conseq hA ih hB
+/-- Classical-guard form of semantic conditional composition. -/
+theorem validTot_cond' {b : σT → Bool} {A B : Assn σT D} {φ : σT → Prop}
+    {P₁ P₀ : Prog σT D}
+    (h₁ : validTot (A.mask fun σ => φ σ ∧ b σ = true) P₁ B)
+    (h₀ : validTot (A.mask fun σ => φ σ ∧ b σ = false) P₀ B) :
+    validTot (A.mask φ) (.ite b P₁ P₀) B :=
+  Assn.guard_mask_guard b A φ ▸ validTot_cond h₁ h₀
 
 /-! ## L-5 / L-6: the bridges to spec 06's judgements -/
 
 /-- L-6: a spec-06 cq-assertion becomes an assertion family by masking with
 its classical component (V1). -/
-noncomputable def CQAssertion.toAssn (q : CQAssertion σT D) : Assn σT D :=
+noncomputable def TotalCQAssertion.toAssn (q : TotalCQAssertion σT D) : Assn σT D :=
   (⟨q.op, q.isEffect⟩ : Assn σT D).mask q.cls
 
 @[simp]
-theorem CQAssertion.toAssn_op_of_cls {q : CQAssertion σT D} {σ : σT} (h : q.cls σ) :
+theorem TotalCQAssertion.toAssn_op_of_cls {q : TotalCQAssertion σT D} {σ : σT} (h : q.cls σ) :
     q.toAssn.op σ = q.op σ := Assn.mask_op_of_pos h
 
-theorem CQAssertion.toAssn_le {q : CQAssertion σT D} :
+theorem TotalCQAssertion.toAssn_le {q : TotalCQAssertion σT D} :
     q.toAssn ≤ (⟨q.op, q.isEffect⟩ : Assn σT D) := by
   intro σ
   change ((⟨q.op, q.isEffect⟩ : Assn σT D).mask q.cls).op σ ≤ _
@@ -554,35 +469,24 @@ theorem CQAssertion.toAssn_le {q : CQAssertion σT D} :
 /-- L-6: the family judgement implies spec 06's `modelsParH`. One-directional
 by design (spec 07's deviation ledger): the family judgement filters terminal
 states by the postcondition's classical part, which `modelsParH` does not. -/
-theorem modelsParH_of_validPar {q q' : CQAssertion σT D} {P : Prog σT D}
+theorem modelsParH_of_validPar {q q' : TotalCQAssertion σT D} {P : Prog σT D}
     (h : validPar q.toAssn P q'.toAssn) : modelsParH q P q' := by
   intro s hs
   refine le_trans (le_of_eq ?_) ((h s).trans (add_le_add ?_ le_rfl))
   · exact (expectE_congr_cls (A := q.toAssn.op) (B := q.op)
-      (CQAssertion.toAssn_op_of_cls hs)).symm
+      (TotalCQAssertion.toAssn_op_of_cls hs)).symm
   · exact PostH_mono (fun σ => (q'.toAssn.isEffect σ).isPositive)
-      (fun σ => (q'.isEffect σ).isPositive) CQAssertion.toAssn_le _
+      (fun σ => (q'.isEffect σ).isPositive) TotalCQAssertion.toAssn_le _
 
 /-- L-6: the family judgement implies spec 06's `modelsTotH`. -/
-theorem modelsTotH_of_validTot {q q' : CQAssertion σT D} {P : Prog σT D}
+theorem modelsTotH_of_validTot {q q' : TotalCQAssertion σT D} {P : Prog σT D}
     (h : validTot q.toAssn P q'.toAssn) : modelsTotH q P q' := by
   intro s hs
   refine le_trans (le_of_eq ?_) ((h s).trans ?_)
   · exact (expectE_congr_cls (A := q.toAssn.op) (B := q.op)
-      (CQAssertion.toAssn_op_of_cls hs)).symm
+      (TotalCQAssertion.toAssn_op_of_cls hs)).symm
   · exact PostH_mono (fun σ => (q'.toAssn.isEffect σ).isPositive)
-      (fun σ => (q'.isEffect σ).isPositive) CQAssertion.toAssn_le _
+      (fun σ => (q'.isEffect σ).isPositive) TotalCQAssertion.toAssn_le _
 
-/-- L-5/L-6 end-to-end: a `QHL⁺_par` derivation entails spec 06's partial
-correctness judgement. -/
-theorem modelsParH_of_derivPar {q q' : CQAssertion σT D} {P : Prog σT D}
-    (h : DerivPar q.toAssn P q'.toAssn) : modelsParH q P q' :=
-  modelsParH_of_validPar h.sound
-
-/-- L-5/L-6 end-to-end: a `QHL⁺_tot` derivation entails spec 06's total
-correctness judgement. -/
-theorem modelsTotH_of_derivTot {q q' : CQAssertion σT D} {P : Prog σT D}
-    (h : DerivTot q.toAssn P q'.toAssn) : modelsTotH q P q' :=
-  modelsTotH_of_validTot h.sound
 
 end Qhl

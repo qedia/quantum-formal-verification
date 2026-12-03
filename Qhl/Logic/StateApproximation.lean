@@ -1,8 +1,9 @@
 import Qhl.Logic.Approximation
+import Qhl.History.PreservedCondition
 
 /-! # Approximation with preserved classical parameters
 
-The scaling rule below is derived from the existing proof constructors. Its
+The scaling theorem below uses positive history expectations. Its
 syntactic preservation premise covers every assignment and measurement update;
 quantum operations may still read the preserved parameter. -/
 
@@ -113,33 +114,45 @@ theorem scaledBy_mono {A B : Assn σT D} (h : A ≤ B) (c : σT → ℝ)
 
 end Assn
 
-/-- Preserved store-dependent scaling, derived using the existing rules.
-The independent identity-rank premise of the source loop is retained. -/
-theorem DerivTot.scaledBy {A B : Assn σT D} {P : Prog σT D}
-    (h : DerivTot A P B) (c : σT → ℝ)
+/-- The two structural preservation predicates agree on every program. -/
+theorem Prog.Preserves.toParameters {α : Type*} {P : Prog σT D} {c : σT → α}
+    (hp : P.Preserves c) : P.PreservesParameters c := by
+  induction P with
+  | skip | init | unitary => trivial
+  | assign | measure => exact hp
+  | seq P Q ihP ihQ | ite b P Q ihP ihQ => exact ⟨ihP hp.1, ihQ hp.2⟩
+  | «while» b P ih => exact ih hp
+
+/-- Preserved store-dependent scaling follows from preservation along histories. -/
+theorem validTot.scaledBy {A B : Assn σT D} {P : Prog σT D}
+    (h : validTot A P B) (c : σT → ℝ)
     (h0 : ∀ σ, 0 ≤ c σ) (h1 : ∀ σ, c σ ≤ 1) (hp : P.Preserves c) :
-    DerivTot (A.scaledBy c h0 h1) P (B.scaledBy c h0 h1) := by
-  induction h with
-  | skip A => exact .skip _
-  | assign f A => simpa only [Assn.scaledBy_comp A c h0 h1 f hp] using
-      DerivTot.assign f (A.scaledBy c h0 h1)
-  | initProg S A => simpa using DerivTot.initProg S (A.scaledBy c h0 h1)
-  | unitary r U A => simpa using DerivTot.unitary r U (A.scaledBy c h0 h1)
-  | measure r M upd A =>
-      simpa only [Assn.scaledBy_measurePre A c h0 h1 r M upd hp] using
-        DerivTot.measure r M upd (A.scaledBy c h0 h1)
-  | seq _ _ ih₁ ih₂ => exact (ih₁ hp.1).seq (ih₂ hp.2)
-  | cond _ _ ih₁ ih₀ => simpa using DerivTot.cond (ih₁ hp.1) (ih₀ hp.2)
-  | whileLoop t _ ih =>
-      simpa [Assn.mand, Assn.mandNot] using
-        DerivTot.whileLoop t (fun n => by simpa [Assn.mand] using ih n hp)
-  | whileLoopSource t hbound hInv hRank ihInv ihRank =>
-      simpa [Assn.mand, Assn.mandNot] using
-        DerivTot.whileLoopSource t hbound
-          (by simpa [Assn.mand] using ihInv hp) hRank
-  | conseq hpre _ hpost ih =>
-      exact .conseq (Assn.scaledBy_mono hpre c h0 h1) (ih hp)
-        (Assn.scaledBy_mono hpost c h0 h1)
+    validTot (A.scaledBy c h0 h1) P (B.scaledBy c h0 h1) := by
+  intro s
+  have hpost : PostH (Config.init P s) (B.scaledBy c h0 h1).op =
+      PostH (Config.init P s) (B.scaled (c s.cls) (h0 s.cls) (h1 s.cls)).op := by
+    rw [PostH_eq_tsum (B.scaledBy c h0 h1).isPositive,
+      PostH_eq_tsum (B.scaled (c s.cls) (h0 s.cls) (h1 s.cls)).isPositive]
+    apply tsum_congr
+    intro n
+    unfold postAtE dSum
+    apply congrArg List.sum
+    apply List.map_congr_left
+    intro u hu
+    have he := (Control.PreservesParameters.boundedFront_closed
+      (c := Config.init P s) hp.toParameters hu).1
+    unfold dVal
+    split_ifs
+    · apply expectE_congr_cls
+      simpa only [Assn.scaledBy_op, Assn.scaled_op, Config.st, Config.init] using
+        congrArg (fun x : ℝ => (x : ℂ) • B.op u.cls) he
+    · rfl
+  rw [hpost]
+  have hpre : expectE (A.scaledBy c h0 h1).op s =
+      expectE (A.scaled (c s.cls) (h0 s.cls) (h1 s.cls)).op s :=
+    expectE_congr_cls rfl
+  rw [hpre]
+  exact h.scaled (c s.cls) (h0 s.cls) (h1 s.cls) s
 
 /-- Approximate effect with a nonnegative tolerance read from the store. -/
 noncomputable def Assn.approxBy (A : Assn σT D) (ε : σT → ℝ)
@@ -166,25 +179,25 @@ theorem Assn.approxBy_op_eq (A : Assn σT D) (ε : σT → ℝ)
   ring
 
 /-- Pointwise operator error gives a store-dependent approximation triple. -/
-theorem DerivTot.approxBy_of_le {A B : Assn σT D} {P : Prog σT D}
-    (h : DerivTot A P B) (C : Assn σT D) (ε : σT → ℝ)
+theorem validTot.approxBy_of_le {A B : Assn σT D} {P : Prog σT D}
+    (h : validTot A P B) (C : Assn σT D) (ε : σT → ℝ)
     (hε : ∀ σ, 0 ≤ ε σ) (hp : P.Preserves ε)
     (hle : ∀ σ, B.op σ ≤ C.op σ + (ε σ : ℂ) • 1) :
-    DerivTot (A.scaledBy (fun σ => (1 + ε σ)⁻¹)
+    validTot (A.scaledBy (fun σ => (1 + ε σ)⁻¹)
       (fun σ => approxCoeff_nonneg (hε σ)) (fun σ => approxCoeff_le_one (hε σ)))
       P (C.approxBy ε hε) := by
-  refine .conseq (fun _ => le_rfl)
+  refine validTot_conseq (fun _ => le_rfl)
     (h.scaledBy _ _ _ (hp.comp (fun e => (1 + e)⁻¹))) ?_
   intro σ
   rw [Assn.scaledBy_op, Assn.approxBy_op_eq]
   exact real_smul_operator_mono (hle σ) (approxCoeff_nonneg (hε σ))
 
 /-- A genuine store predicate supplies the pointwise error-bound hypothesis. -/
-theorem DerivTot.approxBy_mask_of_le {A B : Assn σT D} {P : Prog σT D}
-    {φ : σT → Prop} (h : DerivTot A P (B.mask φ)) (C : Assn σT D)
+theorem validTot.approxBy_mask_of_le {A B : Assn σT D} {P : Prog σT D}
+    {φ : σT → Prop} (h : validTot A P (B.mask φ)) (C : Assn σT D)
     (ε : σT → ℝ) (hε : ∀ σ, 0 ≤ ε σ) (hp : P.Preserves ε)
     (hle : ∀ σ, φ σ → B.op σ ≤ C.op σ + (ε σ : ℂ) • 1) :
-    DerivTot (A.scaledBy (fun σ => (1 + ε σ)⁻¹)
+    validTot (A.scaledBy (fun σ => (1 + ε σ)⁻¹)
       (fun σ => approxCoeff_nonneg (hε σ)) (fun σ => approxCoeff_le_one (hε σ)))
       P (C.approxBy ε hε) := by
   apply h.approxBy_of_le C ε hε hp
@@ -198,13 +211,13 @@ theorem DerivTot.approxBy_mask_of_le {A B : Assn σT D} {P : Prog σT D}
     simpa using add_le_add (C.isEffect σ).1 he
 
 /-- Transfer a store-indexed exact output to a pointwise nearby target. -/
-theorem DerivTot.approxBy_stateFam {A : Assn σT D} {P : Prog σT D}
+theorem validTot.approxBy_stateFam {A : Assn σT D} {P : Prog σT D}
     {u v : σT → HS D (univ : Finset L)}
     {hu : ∀ σ, ‖u σ‖ = 1} {hv : ∀ σ, ‖v σ‖ = 1} {φ : σT → Prop}
-    (h : DerivTot A P ((Assn.ofStateFam u hu).mask φ))
+    (h : validTot A P ((Assn.ofStateFam u hu).mask φ))
     (ε : σT → ℝ) (hε : ∀ σ, 0 ≤ ε σ) (hp : P.Preserves ε)
     (hdist : ∀ σ, φ σ → ‖u σ - v σ‖ ≤ ε σ) :
-    DerivTot (A.scaledBy (fun σ => (1 + ε σ)⁻¹)
+    validTot (A.scaledBy (fun σ => (1 + ε σ)⁻¹)
       (fun σ => approxCoeff_nonneg (hε σ)) (fun σ => approxCoeff_le_one (hε σ)))
       P ((Assn.ofStateFam v hv).approxBy ε hε) := by
   apply h.approxBy_mask_of_le (Assn.ofStateFam v hv) ε hε hp

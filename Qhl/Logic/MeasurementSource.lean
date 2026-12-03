@@ -1,4 +1,4 @@
-import Qhl.Logic.Rules
+import Qhl.Logic.Soundness
 
 /-!
 # The source per-outcome measurement rule
@@ -94,27 +94,27 @@ end Assn
 /-- A generalized single-outcome rule. The source (Axiom-Meas) is the instance
 with ordinary `x`-only update and `y` fresh for `φ`, `A`, and `x`; preservation
 of the ghost value alone does not express all syntactic freshness conditions. -/
-theorem DerivPar.measureSource {m k : ℕ}
+theorem validPar_measureSource {m k : ℕ}
     (r : RegExpr σT L k) (M : ∀ σ, QMeasure m (TSpace D (r σ)))
     (upd : Fin m → σT → σT) (x y : σT → Fin m)
     (hwrite : ∀ i σ, x (upd i σ) = i)
     (hfresh : ∀ i σ, y (upd i σ) = y σ)
     (A : Assn σT D) (φ : σT → Prop) :
-    DerivPar ((A.measureOutcomePre r M upd y).mask (fun σ => φ (upd (y σ) σ)))
+    validPar ((A.measureOutcomePre r M upd y).mask (fun σ => φ (upd (y σ) σ)))
       (.measure m k r M upd) (A.mask (fun σ => φ σ ∧ x σ = y σ)) := by
   rw [← Assn.measurePre_mask_eq_measureOutcomePre r M upd x y hwrite hfresh A φ]
-  exact DerivPar.measure r M upd _
+  exact (validTot_measure r M upd _).validPar
 
 /-- Total-correctness version of the source per-outcome measurement rule. -/
-theorem DerivTot.measureSource {m k : ℕ}
+theorem validTot_measureSource {m k : ℕ}
     (r : RegExpr σT L k) (M : ∀ σ, QMeasure m (TSpace D (r σ)))
     (upd : Fin m → σT → σT) (x y : σT → Fin m)
     (hwrite : ∀ i σ, x (upd i σ) = i)
     (hfresh : ∀ i σ, y (upd i σ) = y σ)
     (A : Assn σT D) (φ : σT → Prop) :
-    DerivTot ((A.measureOutcomePre r M upd y).mask (fun σ => φ (upd (y σ) σ)))
+    validTot ((A.measureOutcomePre r M upd y).mask (fun σ => φ (upd (y σ) σ)))
       (.measure m k r M upd) (A.mask (fun σ => φ σ ∧ x σ = y σ)) := by
   rw [← Assn.measurePre_mask_eq_measureOutcomePre r M upd x y hwrite hfresh A φ]
-  exact DerivTot.measure r M upd _
+  exact validTot_measure r M upd _
 
 end Qhl

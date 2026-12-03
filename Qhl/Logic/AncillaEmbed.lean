@@ -33,11 +33,11 @@ states, and every gate of such a circuit collapses on them:
   expanded basis action (`pairGate_anc_ancEmbed`), and a controlled gate with
   ancilla control and system target fires exactly when the stored control bit
   is set (`pairGate_ctrl_ancEmbed`);
-* `Assn.ofStateFam` / `DerivTot.unitary_stateFam` — the store-parameterized
-  form of `DerivTot.unitary_state` (`Qhl/Logic/UnitaryFull.lean`): gates whose
+* `Assn.ofStateFam` / `validTot.unitary_stateFam` — the store-parameterized
+  form of `validTot.unitary_state` (`Qhl/Logic/UnitaryFull.lean`): gates whose
   unitary is computed from the classical store, on a store-indexed family of
-  pure states.  Built from the `DerivTot` constructors `.unitary` and
-  `.conseq` alone — no new rule primitive.
+  pure states.  Built from the semantic total-correctness lemmas `validTot_unitary` and
+  `validTot_conseq` alone — no new rule primitive.
 
 Nothing here names a particular program or gate; everything is generic in the
 two label types, the classical store and the gates.
@@ -618,22 +618,22 @@ theorem Assn.ofStateFam_op (v : σT → HS D (univ : Finset L)) (hv : ∀ σ, �
 
 /-- **(Ax-Uni) at a store-indexed family of pure states, with a
 store-computed gate** — the parameterized-gate form of
-`DerivTot.unitary_state`:
+`validTot.unitary_state`:
 
 ```
 ⊢ₜ {|v σ⟩⟨v σ|}  q̄ *= U(σ)  {|w σ⟩⟨w σ|}    given  ∀ σ, regLift r (U σ) (v σ) = w σ.
 ```
 
-Built from the `DerivTot` constructors `.unitary` (Ax-Uni) and `.conseq`
+Built from the semantic total-correctness lemmas `validTot_unitary` (Ax-Uni) and `validTot_conseq`
 (R-Conseq) alone. -/
-theorem DerivTot.unitary_stateFam {k : ℕ} (r : Reg L k)
+theorem validTot.unitary_stateFam {k : ℕ} (r : Reg L k)
     (U : σT → UnitaryOp (TSpace D r.toFun))
     {v w : σT → HS D (univ : Finset L)} (hv : ∀ σ, ‖v σ‖ = 1) (hw : ∀ σ, ‖w σ‖ = 1)
     (hU : ∀ σ, regLift r ((U σ : TSpace D r.toFun →ₗ[ℂ] TSpace D r.toFun)) (v σ) = w σ) :
-    DerivTot (σT := σT) (Assn.ofStateFam v hv)
+    validTot (σT := σT) (Assn.ofStateFam v hv)
       (.unitary k (RegExpr.const r) U)
       (Assn.ofStateFam w hw) := by
-  refine DerivTot.conseq ?_ (DerivTot.unitary (RegExpr.const r) U _) (Assn.le_refl' _)
+  refine validTot_conseq ?_ (validTot_unitary (RegExpr.const r) U _) (Assn.le_refl' _)
   intro σ
   refine le_of_eq (Eq.symm (Eq.trans
     (Assn.unitaryPre_op_of_dist _ _ _ (σ := σ) r.inj) ?_))
@@ -761,10 +761,10 @@ theorem adjoint_chainOp {ι : Type*} (l : List ι) (K : ι → EndM D (univ : Fi
 the postcondition is the family evolved by the semantic chain operator.  One
 (Ax-Uni) + (R-Conseq) per gate, glued by (R-Seq) and closed by (Ax-Ski) — the
 straight-line special case of the invariant-chain rule. -/
-theorem DerivTot.forProg_unitary_chain {ι : Type*} (l : List ι) (k : ι → ℕ)
+theorem validTot.forProg_unitary_chain {ι : Type*} (l : List ι) (k : ι → ℕ)
     (r : ∀ i, Reg L (k i)) (U : ∀ i, σT → UnitaryOp (TSpace D (r i).toFun))
     (v : σT → HS D (univ : Finset L)) (hv : ∀ σ, ‖v σ‖ = 1) :
-    DerivTot (σT := σT) (Assn.ofStateFam v hv)
+    validTot (σT := σT) (Assn.ofStateFam v hv)
       (Qhl.forProg l fun i => Prog.unitary (k i) (RegExpr.const (r i)) (U i))
       (Assn.ofStateFam
         (fun σ => chainOp l
@@ -773,10 +773,10 @@ theorem DerivTot.forProg_unitary_chain {ι : Type*} (l : List ι) (k : ι → �
         (fun σ => norm_eq_one_of_isUnitary
           (isUnitary_chainOp l _ fun i => isUnitary_regLift _ _) (hv σ))) := by
   induction l generalizing v with
-  | nil => exact DerivTot.skip _
+  | nil => exact validTot_skip _
   | cons i t ih =>
-      exact DerivTot.seq
-        (DerivTot.unitary_stateFam (r i) (U i) hv
+      exact validTot_seq
+        (validTot.unitary_stateFam (r i) (U i) hv
           (fun σ => norm_eq_one_of_isUnitary (isUnitary_regLift _ _) (hv σ))
           (fun σ => rfl))
         (ih (fun σ => regLift (r i)

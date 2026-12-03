@@ -11,13 +11,13 @@ variable {L : Type*} [Fintype L] [DecidableEq L]
 variable {D : L → Type*} [∀ i, Fintype (D i)] [∀ i, DecidableEq (D i)]
 variable [∀ i, Inhabited (D i)] {σT : Type*}
 
-namespace SourceAssertion
+namespace CQAssertion
 
 /-- The selected Born sum, requiring every selected operand to be defined, including
 operands whose Kraus operator is zero. -/
-noncomputable def measureSelectedPreSource (A : SourceAssertion σT D) {m k : ℕ}
+noncomputable def measureSelectedPreSource (A : CQAssertion σT D) {m k : ℕ}
     (r : RegExpr σT L k) (M : ∀ σ, QMeasure m (TSpace D (r σ)))
-    (upd : Fin m → σT → σT) (S : σT → Fin m → Bool) : SourceAssertion σT D where
+    (upd : Fin m → σT → σT) (S : σT → Fin m → Bool) : CQAssertion σT D where
   classical σ := ∀ i, S σ i = true → A.classical (upd i σ)
   defined σ := Function.Injective (r σ) ∧ ∀ i, S σ i = true → A.defined (upd i σ)
   quantum := {
@@ -37,15 +37,15 @@ noncomputable def measureSelectedPreSource (A : SourceAssertion σT D) {m k : �
       · exact isEffect_zero }
 
 /-- The measured value satisfies the selector; the original quantum domain is retained. -/
-noncomputable def measureSelectedPostSource (A : SourceAssertion σT D) {m : ℕ}
-    (x : σT → Fin m) (S : σT → Fin m → Bool) : SourceAssertion σT D where
+noncomputable def measureSelectedPostSource (A : CQAssertion σT D) {m : ℕ}
+    (x : σT → Fin m) (S : σT → Fin m → Bool) : CQAssertion σT D where
   classical σ := A.classical σ ∧ S σ (x σ) = true
   defined := A.defined
   quantum := A.quantum
 
 /-- On the source precondition's classical and quantum domain, the selected sum
 is the complete measurement transformer of the interpreted selected postcondition. -/
-theorem measureSelectedPreSource_op (A : SourceAssertion σT D) {m k : ℕ}
+theorem measureSelectedPreSource_op (A : CQAssertion σT D) {m k : ℕ}
     (r : RegExpr σT L k) (M : ∀ σ, QMeasure m (TSpace D (r σ)))
     (x : SourceVariable σT (Fin m)) (S : σT → Fin m → Bool)
     (hS : ∀ i σ, S (x.set i σ) = S σ) (σ : σT)
@@ -76,7 +76,7 @@ theorem measureSelectedPreSource_op (A : SourceAssertion σT D) {m k : ℕ}
 
 /-- The source mask may remove additional states; consequently the semantic
 comparison is one-sided, rather than an unconditional transformer equality. -/
-theorem measureSelectedPreSource_le (A : SourceAssertion σT D) {m k : ℕ}
+theorem measureSelectedPreSource_le (A : CQAssertion σT D) {m k : ℕ}
     (r : RegExpr σT L k) (M : ∀ σ, QMeasure m (TSpace D (r σ)))
     (x : SourceVariable σT (Fin m)) (S : σT → Fin m → Bool)
     (hS : ∀ i σ, S (x.set i σ) = S σ) :
@@ -95,25 +95,27 @@ theorem measureSelectedPreSource_le (A : SourceAssertion σT D) {m k : ℕ}
     exact (((A.measureSelectedPostSource x.get S).toAssn.measurePre r M x.set).isEffect σ).1
 
 /-- Partial correctness of selected-outcome measurement. -/
-theorem measureSelectedSourcePar (A : SourceAssertion σT D) {m k : ℕ}
+theorem measureSelectedSourcePar (A : CQAssertion σT D) {m k : ℕ}
     (r : RegExpr σT L k) (M : ∀ σ, QMeasure m (TSpace D (r σ)))
     (x : SourceVariable σT (Fin m)) (S : σT → Fin m → Bool)
     (hS : ∀ i σ, S (x.set i σ) = S σ) :
-    DerivPar (A.measureSelectedPreSource r M x.set S).toAssn
+    validPar (A.measureSelectedPreSource r M x.set S).toAssn
       (.measure m k r M x.set) (A.measureSelectedPostSource x.get S).toAssn :=
-  .conseq (measureSelectedPreSource_le A r M x S hS) (.measure r M x.set _) (fun _ => le_rfl)
+  validPar_conseq (measureSelectedPreSource_le A r M x S hS)
+    (validTot_measure r M x.set _).validPar (fun _ => le_rfl)
 
 /-- Total correctness of selected-outcome measurement. -/
-theorem measureSelectedSourceTot (A : SourceAssertion σT D) {m k : ℕ}
+theorem measureSelectedSourceTot (A : CQAssertion σT D) {m k : ℕ}
     (r : RegExpr σT L k) (M : ∀ σ, QMeasure m (TSpace D (r σ)))
     (x : SourceVariable σT (Fin m)) (S : σT → Fin m → Bool)
     (hS : ∀ i σ, S (x.set i σ) = S σ) :
-    DerivTot (A.measureSelectedPreSource r M x.set S).toAssn
+    validTot (A.measureSelectedPreSource r M x.set S).toAssn
       (.measure m k r M x.set) (A.measureSelectedPostSource x.get S).toAssn :=
-  .conseq (measureSelectedPreSource_le A r M x S hS) (.measure r M x.set _) (fun _ => le_rfl)
+  validTot_conseq (measureSelectedPreSource_le A r M x S hS)
+    (validTot_measure r M x.set _) (fun _ => le_rfl)
 
 /-- Singleton selection recovers the original source assertion, including its domain. -/
-theorem measureSelectedPreSource_singleton (A : SourceAssertion σT D) {m k : ℕ}
+theorem measureSelectedPreSource_singleton (A : CQAssertion σT D) {m k : ℕ}
     (r : RegExpr σT L k) (M : ∀ σ, QMeasure m (TSpace D (r σ)))
     (upd : Fin m → σT → σT) (y : σT → Fin m) :
     Eqv (A.measureOutcomePreSource r M upd y)
@@ -139,7 +141,7 @@ theorem measureSelectedPreSource_singleton (A : SourceAssertion σT D) {m k : �
       · simp
 
 /-- Singleton selection also recovers the original classical postcondition. -/
-theorem measureSelectedPostSource_singleton (A : SourceAssertion σT D) {m : ℕ}
+theorem measureSelectedPostSource_singleton (A : CQAssertion σT D) {m : ℕ}
     (x y : σT → Fin m) :
     Eqv (A.measureSelectedPostSource x (fun σ i => decide (i = y σ)))
       (A.measureOutcomePostSource x y) := by
@@ -150,5 +152,5 @@ theorem measureSelectedPostSource_singleton (A : SourceAssertion σT D) {m : ℕ
   · intro σ _
     exact ⟨Iff.rfl, fun _ => rfl⟩
 
-end SourceAssertion
+end CQAssertion
 end Qhl

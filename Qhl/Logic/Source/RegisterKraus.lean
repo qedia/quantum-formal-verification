@@ -51,19 +51,19 @@ theorem registerKrausOps_normalized {m k : ℕ} (r : E → Fin k → L)
     · simp
 
 /-- The source modifier explicitly retains Dist as part of its quantum domain. -/
-noncomputable def SourceAssertion.registerKraus {m k : ℕ}
-    (φ : σT → Prop) (A : Fin m → SourceAssertion σT D) (e : σT → E)
+noncomputable def CQAssertion.registerKraus {m k : ℕ}
+    (φ : σT → Prop) (A : Fin m → CQAssertion σT D) (e : σT → E)
     (r : E → Fin k → L) (M : ∀ a, QMeasure m (TSpace D (r a))) :
-    SourceAssertion σT D :=
-  (SourceAssertion.kraus φ A (fun σ => registerKrausOps r M (e σ))
+    CQAssertion σT D :=
+  (CQAssertion.kraus φ A (fun σ => registerKrausOps r M (e σ))
     (fun σ => registerKrausOps_normalized r M (e σ))).onDomain
       (fun σ => Function.Injective (r (e σ)))
 
 /-- The domain is exactly distinct operands and every component being defined. -/
-theorem SourceAssertion.registerKraus_defined {m k : ℕ}
-    (φ : σT → Prop) (A : Fin m → SourceAssertion σT D) (e : σT → E)
+theorem CQAssertion.registerKraus_defined {m k : ℕ}
+    (φ : σT → Prop) (A : Fin m → CQAssertion σT D) (e : σT → E)
     (r : E → Fin k → L) (M : ∀ a, QMeasure m (TSpace D (r a))) (σ : σT) :
-    (SourceAssertion.registerKraus φ A e r M).defined σ ↔
+    (CQAssertion.registerKraus φ A e r M).defined σ ↔
       Function.Injective (r (e σ)) ∧ ∀ i, (A i).defined σ := Iff.rfl
 
 /-- Even the unused fallback has a local representation on the register image. -/
@@ -125,12 +125,12 @@ theorem registerSingletonOps_contraction {k : ℕ} (r : E → Fin k → L)
   · simp [registerSingletonOps, hr, Module.End.one_eq_id]
 
 /-- A singleton subnormalized modifier retains its child's domain and Dist. -/
-noncomputable def SourceAssertion.registerKrausOne {k : ℕ}
-    (ψ : σT → Prop) (B : SourceAssertion σT D) (e : σT → E)
+noncomputable def CQAssertion.registerKrausOne {k : ℕ}
+    (ψ : σT → Prop) (B : CQAssertion σT D) (e : σT → E)
     (r : E → Fin k → L)
     (J : ∀ a, TSpace D (r a) →ₗ[ℂ] TSpace D (r a))
-    (hJ : ∀ a, LinearMap.adjoint (J a) ∘ₗ J a ≤ 1) : SourceAssertion σT D :=
-  (SourceAssertion.krausOne ψ B (fun σ => registerSingletonOps r J (e σ))
+    (hJ : ∀ a, LinearMap.adjoint (J a) ∘ₗ J a ≤ 1) : CQAssertion σT D :=
+  (CQAssertion.krausOne ψ B (fun σ => registerSingletonOps r J (e σ))
     (fun σ => registerSingletonOps_contraction r J hJ (e σ))).onDomain
       (fun σ => Function.Injective (r (e σ)))
 

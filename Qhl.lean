@@ -1,20 +1,22 @@
-import Qhl.QHLPlus
-import Qhl.Quantum
-import Qhl.Register.BKOperators
-import Qhl.Register.Fourier
-import Qhl.Register.FourierUniform
-import Qhl.Register.GraphState
-import Qhl.Register.HubbardBK
-import Qhl.Register.IsingDiag
-import Qhl.Register.PauliChain
-import Qhl.Register.PauliString
-import Qhl.Register.QPEPrecisionBridge
-import Qhl.Register.Qubits
-import Qhl.Register.TFIM
-import Qhl.Register.TFIMApprox
-import Qhl.Register.TFIMLocality
-import Qhl.Register.TwoQubits
-import Qhl.Tactic.Attr
-import Qhl.Tactic.FinsetDec
+-- Selected QEDIA paper library and eleven example entry points.
+import Qhl.Logic.Source.RulesSoundness
+import Qhl.Logic.Source.TensorFrame
+import Qhl.Dirac.Order
+import Qhl.Dirac.WFInstances
+import Qhl.Dirac.ONB
+import Qhl.Register.Dirac
+import Qhl.Examples.BellStateTriple
+import Qhl.Examples.ParallelHadamardTriple
+import Qhl.Examples.QFTComplete
+import Qhl.Examples.InverseQFTClassicalTriple
+import Qhl.Examples.QPEClassicalTriple
+import Qhl.Examples.ClusterStateTriple
+import Qhl.Examples.BoundedRUSTriple
+import Qhl.Examples.TrotterTFIMClassicalTriple
+import Qhl.Examples.BKTransformPartialTriple
+import Qhl.Examples.HubbardLCUCoherentInitialized
+import Qhl.Examples.HubbardWalkTriple
 
-/-! The complete library, without examples or tests. -/
+-- Additional dependencies of the included regression checks.
+import Qhl.Logic.Source.AccumulationDomainTest
+import Qhl.Examples.BKTransformClosedTriple

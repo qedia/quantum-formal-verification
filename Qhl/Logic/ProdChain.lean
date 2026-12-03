@@ -2,7 +2,7 @@ import Qhl.Logic.ForSeqRule
 import Qhl.Logic.Frame
 
 /-!
-# The derived structural combinators of `QHL⁺_tot` at product-state endpoints
+# The derived structural combinators of `Qhl⁺_tot` at product-state endpoints
 
 CoqQ never writes the plumbing of a state triple by hand. Its case studies read
 like the algorithm because four *derived* lemmas are ambient:
@@ -30,27 +30,26 @@ This file is that ambient layer, here:
   `R = Q` reduced to the entailment `≤` that (R-Conseq) consumes: the norm
   witnesses are proofs and carry no information, so an *equality of states* — or
   even a pointwise one — is all a recast needs.
-* `DerivTot.prodForward`, `DerivTot.prodBack` — `RS_forward` and `RS_back`
+* `validTot.prodForward`, `validTot.prodBack` — `RS_forward` and `RS_back`
   themselves, as one-call recasts of a derivation's postcondition resp.
   precondition along an equality of state families.
-* `DerivTot.forProg_prodChain` — `RS_forward` fused with the **sequential**
-  `for`-rule `DerivTot.forProg_finRange_chain` (`Qhl/Logic/ForSeqRule.lean`):
+* `validTot.forProg_prodChain` — `RS_forward` fused with the **sequential**
+  `for`-rule `validTot.forProg_finRange_chain` (`Qhl/Logic/ForSeqRule.lean`):
   give a stage-indexed *family of product states* with its two endpoint
   identities and one derivation per stage, and the whole loop is discharged.
   This absorbs the entry/exit (R-Conseq) frame and every `Assn.ofState` / norm
   wrapper that otherwise surrounds a loop.
-* `DerivTot.prodRung_pair`, `DerivTot.prodRung_single` — one gate step of such a
+* `validTot.prodRung_pair`, `validTot.prodRung_single` — one gate step of such a
   chain: `RV_Frame` + (Ax-Uni) + both (R-Conseq)s in a single call, at a pair of
   cells resp. at one cell. The gate hypothesis stays *inside the gate's own
-  world* (`DerivTot.unitary_pair_prodV`, `Qhl/Logic/Frame.lean`), and the
+  world* (`validTot.unitary_pair_prodV`, `Qhl/Logic/Frame.lean`), and the
   state-algebra step `hstep` is given as a plain equality of families.
 
 **Nothing is postulated.** Every declaration below is derived from
-`DerivTot.conseq` (R-Conseq), `DerivTot.forProg_finRange_chain`,
-`DerivTot.unitary_pair_prodV` and `DerivTot.unitary1_prodV` — themselves built
-from the `DerivTot` constructors alone — plus `Assn.ofState_le_ofState`: no new
-axiom, no new rule primitive, no appeal to soundness, and `DerivTot`,
-`validTot` and `DerivTot.sound` are untouched.
+`validTot_conseq` (R-Conseq), `validTot.forProg_finRange_chain`,
+`validTot.unitary_pair_prodV` and `validTot.unitary1_prodV` — themselves built
+from the semantic total-correctness lemmas alone — plus `Assn.ofState_le_ofState`: no new
+axiom or new rule primitive. The history semantics is unchanged.
 
 **Ownership test.** No program, gate or example fixture is named here:
 everything is generic in the world `L`, the cell-type family `D`, the gate, the
@@ -127,11 +126,11 @@ of state families, in one call. This is (R-Conseq) with a reflexive
 precondition; it is what keeps CoqQ's `RS_QFT_sub`/`RS_QFT_iter`
 (`example.v:261`, `:311`) at one rule application per stage, the arithmetic of
 the new state being supplied as a plain equation. -/
-theorem DerivTot.prodForward {C : Prog σT D} {ψ φ φ' : ∀ i, EuclideanSpace ℂ (D i)}
+theorem validTot.prodForward {C : Prog σT D} {ψ φ φ' : ∀ i, EuclideanSpace ℂ (D i)}
     {hψ : ∀ i, ‖ψ i‖ = 1} {hφ : ∀ i, ‖φ i‖ = 1} {hφ' : ∀ i, ‖φ' i‖ = 1}
-    (d : DerivTot (prodA D ψ hψ) C (prodA D φ hφ)) (h : φ = φ') :
-    DerivTot (prodA (σT := σT) D ψ hψ) C (prodA D φ' hφ') :=
-  DerivTot.conseq (Assn.le_refl' _) d (prodA_le h)
+    (d : validTot (prodA D ψ hψ) C (prodA D φ hφ)) (h : φ = φ') :
+    validTot (prodA (σT := σT) D ψ hψ) C (prodA D φ' hφ') :=
+  validTot_conseq (Assn.le_refl' _) d (prodA_le h)
 
 /-- **CoqQ `RS_back`** (`qhl.v:1599`):
 
@@ -139,19 +138,19 @@ theorem DerivTot.prodForward {C : Prog σT D} {ψ φ φ' : ∀ i, EuclideanSpace
 R = P → ⊨s {R} c {Q} → ⊨s {P} c {Q}
 ```
 
-the precondition counterpart of `DerivTot.prodForward`: a derivation starting at
+the precondition counterpart of `validTot.prodForward`: a derivation starting at
 a bare ket may be re-entered at any state family equal to it. -/
-theorem DerivTot.prodBack {C : Prog σT D} {ψ ψ' φ : ∀ i, EuclideanSpace ℂ (D i)}
+theorem validTot.prodBack {C : Prog σT D} {ψ ψ' φ : ∀ i, EuclideanSpace ℂ (D i)}
     {hψ : ∀ i, ‖ψ i‖ = 1} {hψ' : ∀ i, ‖ψ' i‖ = 1} {hφ : ∀ i, ‖φ i‖ = 1}
-    (d : DerivTot (prodA D ψ hψ) C (prodA D φ hφ)) (h : ψ' = ψ) :
-    DerivTot (prodA (σT := σT) D ψ' hψ') C (prodA D φ hφ) :=
-  DerivTot.conseq (prodA_le h) d (Assn.le_refl' _)
+    (d : validTot (prodA D ψ hψ) C (prodA D φ hφ)) (h : ψ' = ψ) :
+    validTot (prodA (σT := σT) D ψ' hψ') C (prodA D φ hφ) :=
+  validTot_conseq (prodA_le h) d (Assn.le_refl' _)
 
 /-! ## §3. The product-state stage chain (`RS_forward` + the sequential `for`-rule) -/
 
 /-- **The bare-ket form of the sequential `for`-loop rule.**
 
-`DerivTot.forProg_finRange_chain` (`Qhl/Logic/ForSeqRule.lean`) is the invariant
+`validTot.forProg_finRange_chain` (`Qhl/Logic/ForSeqRule.lean`) is the invariant
 chain `J 0 → … → J n` for loops whose bodies share wires — the Lean counterpart
 of the `big_ord_recr` unrolling CoqQ performs inside `RS_QFT_sub`
 (`example/coqq_paper/example.v:261`). This is that rule with
@@ -172,16 +171,16 @@ Consequently a whole interacting-wire loop is **one** call: the loop induction
 lives in `ForSeqRule.lean`, the entry/exit consequence steps live here, and the
 consumer supplies only the invariant and one derivation per stage. `+ 1` is
 addition in `ℕ`, not the wrap-around addition of `Fin n`. -/
-theorem DerivTot.forProg_prodChain {n : ℕ} {C : Fin n → Prog σT D}
+theorem validTot.forProg_prodChain {n : ℕ} {C : Fin n → Prog σT D}
     (fam : ℕ → ∀ i, EuclideanSpace ℂ (D i)) (hnorm : ∀ m i, ‖fam m i‖ = 1)
     {ψ₀ ψ₁ : ∀ i, EuclideanSpace ℂ (D i)} {hψ₀ : ∀ i, ‖ψ₀ i‖ = 1} {hψ₁ : ∀ i, ‖ψ₁ i‖ = 1}
     (hzero : fam 0 = ψ₀) (hfull : fam n = ψ₁)
-    (step : ∀ j : Fin n, DerivTot (prodA D (fam (j : ℕ)) (hnorm (j : ℕ))) (C j)
+    (step : ∀ j : Fin n, validTot (prodA D (fam (j : ℕ)) (hnorm (j : ℕ))) (C j)
       (prodA D (fam ((j : ℕ) + 1)) (hnorm ((j : ℕ) + 1)))) :
-    DerivTot (prodA (σT := σT) D ψ₀ hψ₀) (Qhl.forProg (List.finRange n) C)
+    validTot (prodA (σT := σT) D ψ₀ hψ₀) (Qhl.forProg (List.finRange n) C)
       (prodA D ψ₁ hψ₁) :=
-  DerivTot.conseq (prodA_le hzero.symm)
-    (DerivTot.forProg_finRange_chain (fun m => prodA D (fam m) (hnorm m)) step)
+  validTot_conseq (prodA_le hzero.symm)
+    (validTot.forProg_finRange_chain (fun m => prodA D (fam m) (hnorm m)) step)
     (prodA_le hfull)
 
 /-! ## §4. One rung of a chain (`RV_Frame` + (Ax-Uni) + both consequences) -/
@@ -197,16 +196,16 @@ G (ψₐ ⊗ ψ_b) = u' ⊗ v'  →  (ψ with a ↦ u', b ↦ v') = φ
 The gate hypothesis `hG` lives **entirely inside the gate's own two-cell world**
 `EuclideanSpace ℂ (D a × D b)` — the `n = 2` computation — while every other
 factor is the frame `R` of `RV_Frame`, carried through untouched by
-`DerivTot.unitary_pair_prodV` (`Qhl/Logic/Frame.lean`). The state-algebra step
+`validTot.unitary_pair_prodV` (`Qhl/Logic/Frame.lean`). The state-algebra step
 `hstep` is a plain equality of families, so the rung lands *directly* on the next
-stage of a `DerivTot.forProg_prodChain` invariant, with no intervening `conseq`.
+stage of a `validTot.forProg_prodChain` invariant, with no intervening `conseq`.
 
 `hstep` deliberately precedes `hG`: elaborating its type pins the resulting
 factors `u'`, `v'` and the target family `φ`, so the `hG` goal is fully
 determined by the time a tactic proof for it runs (a tactic block cannot drive
 unification). This is what lets a use site pass `_` for the state family and
 omit every `(u' := …)` annotation. -/
-theorem DerivTot.prodRung_pair (a b : L) (hab : a ≠ b)
+theorem validTot.prodRung_pair (a b : L) (hab : a ≠ b)
     (G : UnitaryOp (EuclideanSpace ℂ (D a × D b)))
     (ψ : ∀ i, EuclideanSpace ℂ (D i)) (hψ : ∀ i, ‖ψ i‖ = 1)
     {u' : EuclideanSpace ℂ (D a)} {v' : EuclideanSpace ℂ (D b)}
@@ -215,13 +214,13 @@ theorem DerivTot.prodRung_pair (a b : L) (hab : a ≠ b)
     (hG : (G : EuclideanSpace ℂ (D a × D b) →ₗ[ℂ] EuclideanSpace ℂ (D a × D b))
         (vpair (ψ a) (ψ b)) = vpair u' v')
     (hu' : ‖u'‖ = 1) (hv' : ‖v'‖ = 1) (hφ : ∀ i, ‖φ i‖ = 1) :
-    DerivTot (σT := σT) (prodA D ψ hψ) (Prog.unitary2 a b hab G) (prodA D φ hφ) :=
-  DerivTot.conseq (Assn.le_refl' _)
-    (DerivTot.unitary_pair_prodV a b hab G ψ hψ hG hu' hv')
+    validTot (σT := σT) (prodA D ψ hψ) (Prog.unitary2 a b hab G) (prodA D φ hφ) :=
+  validTot_conseq (Assn.le_refl' _)
+    (validTot.unitary_pair_prodV a b hab G ψ hψ hG hu' hv')
     (prodA_le (hψ := norm_update_update_eq_one a b ψ hψ hu' hv') hstep)
 
 /-- **One one-cell rung, in one call** — the `k = 1` analogue of
-`DerivTot.prodRung_pair`, over `DerivTot.unitary1_prodV` (`Qhl/Logic/ForRule.lean`).
+`validTot.prodRung_pair`, over `validTot.unitary1_prodV` (`Qhl/Logic/ForRule.lean`).
 The program is CoqQ's `[ut x.[i] := ''H]` (`qwhile.v:429`), i.e. the library
 notation `[ut a := U]`:
 
@@ -232,16 +231,16 @@ notation `[ut a := U]`:
 Again `hstep` is the state algebra as a plain equality of families, so the step
 lands directly on the next stage of a chain — CoqQ's `RS_forward`
 (`qhl.v:1594`) absorbed into the rule. -/
-theorem DerivTot.prodRung_single (a : L) (U : UnitaryOp (EuclideanSpace ℂ (D a)))
+theorem validTot.prodRung_single (a : L) (U : UnitaryOp (EuclideanSpace ℂ (D a)))
     (ψ : ∀ i, EuclideanSpace ℂ (D i)) (hψ : ∀ i, ‖ψ i‖ = 1)
     {φ : ∀ i, EuclideanSpace ℂ (D i)}
     (hstep : Function.update ψ a
         ((U : EuclideanSpace ℂ (D a) →ₗ[ℂ] EuclideanSpace ℂ (D a)) (ψ a)) = φ)
     (hφ : ∀ i, ‖φ i‖ = 1) :
-    DerivTot (σT := σT) (prodA D ψ hψ)
+    validTot (σT := σT) (prodA D ψ hψ)
       (Prog.unitary1 (fun _ => a) fun _ => singleGate D a U) (prodA D φ hφ) :=
-  DerivTot.conseq (Assn.le_refl' _)
-    (DerivTot.unitary1_prodV a U ψ hψ)
+  validTot_conseq (Assn.le_refl' _)
+    (validTot.unitary1_prodV a U ψ hψ)
     (prodA_le (hψ := norm_update_eq_one a U ψ hψ) hstep)
 
 end Qhl

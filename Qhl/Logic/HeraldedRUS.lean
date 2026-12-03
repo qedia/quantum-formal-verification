@@ -1,12 +1,12 @@
 import Qhl.Register.TwoQubits
 import Qhl.Gate.HeraldedBlock
 import Qhl.Logic.UnitaryFull
-import Qhl.Logic.Rules
+import Qhl.Logic.Soundness
 import Qhl.Logic.Soundness
 import Qhl.Logic.PreCompute
 
 /-!
-# The generic bounded repeat-until-success theorem
+# Bounded repeat-until-success programs and local mathematics
 
 The program-logic half of the repeat-until-success decomposition: **any**
 two-qubit repeated circuit `W` satisfying the Kraus-operator condition
@@ -17,8 +17,8 @@ K₀ = a·V,   K₁ = b·1,   |a|² + |b|² = 1        (Qhl/Gate/HeraldedBlock.l
 
 drives a correct bounded RUS program under the ranked total-correctness loop
 rule. The concrete circuit (e.g. the Paetznick–Svore two-`T` Clifford+`T`
-block) enters only through the condition; the derivation below never looks
-inside `W`.
+block) enters only through the condition; the local mathematics below never
+looks inside `W`. The full source derivations are in `HeraldedRUSSource.lean`.
 
 The program, over the store `(m, k) : Bool × ℕ` — the measurement outcome `m`
 (`true` = retry) and the retry counter `k`:
@@ -55,12 +55,10 @@ the condition's fused backward laws `ctr0_adjW_succ`/`ctr0_adjW_fail` yield
 
 ## The theorem
 
-`heraldedRusDeriv` is a derivation in the encoded total-correctness system,
-with summed measurement and pointwise order on masked effects: the two initialising assignments,
-then the source loop rule
-`DerivTot.whileLoopSource` with integer variant `t = N − k` — definite termination, no
-meta / semantic loop rule (`PROOF_SYSTEM_ONLY`). `heraldedRusValid` is its
-soundness image
+`HeraldedRUSSource.lean` derives `heraldedRusSourceDeriv` in the source system:
+the two initialising assignments are followed by `TotDerivable.whileLoop`
+with integer variant `t = N − k` and a joint product-store body premise.
+`heraldedRusValid` is its soundness image
 
 ```
 ⊨tot {1ₐ ⊗ ∣ψ₀⟩⟨ψ₀∣}  heraldProg N W  {J ∧ ¬guard} ,
@@ -218,9 +216,9 @@ noncomputable def bodyBackward
 /-- One reset, unitary, measurement, and assignment, using their axioms. -/
 theorem bodyBackwardDeriv
     (W : UnitaryOp (EuclideanSpace ℂ (Bool × Bool))) (B : Assn Store D) :
-    DerivTot (bodyBackward W B) (heraldBody W) B :=
-  .seq (.initProg _ _) (.seq (.unitary _ _ _)
-    (.seq (.measure _ _ _ _) (.assign incK B)))
+    validTot (bodyBackward W B) (heraldBody W) B :=
+  validTot_seq (validTot_init _ _) (validTot_seq (validTot_unitary _ _ _)
+    (validTot_seq (validTot_measure _ _ _ _) (validTot_assign incK B)))
 
 /-- Only the two stores produced by the measurement and increment affect the
 body's backward assertion at a fixed input store. -/
@@ -256,12 +254,12 @@ theorem bodyBackward_one
 both the data-state invariant and the success-probability weights. -/
 theorem bodyIdentityRankDeriv
     (W : UnitaryOp (EuclideanSpace ℂ (Bool × Bool))) (N : ℕ) (z : ℤ) :
-    DerivTot
+    validTot
       ((Assn.one : Assn Store D).mask fun σ =>
         True ∧ guard N σ = true ∧ (rank N σ : ℤ) = z)
       (heraldBody W)
       ((Assn.one : Assn Store D).mask fun σ => (rank N σ : ℤ) < z) := by
-  apply DerivTot.conseq _ (bodyBackwardDeriv W _) (Assn.le_refl' _)
+  apply validTot_conseq _ (bodyBackwardDeriv W _) (Assn.le_refl' _)
   intro σ
   by_cases hp : True ∧ guard N σ = true ∧ (rank N σ : ℤ) = z
   · have hk : σ.2 < N := by
@@ -436,20 +434,20 @@ theorem premise (hB : HeraldedBlock W V a b) (N n : ℕ) :
 /-- The body premise of (R-Loop-tot) at ranking value `n`: one (R-Conseq)
 around the (Ax-Init)+(Ax-Uni)+(Rule-Meas-sum)+(Ax-Ass) chain. -/
 theorem bodyDeriv (hB : HeraldedBlock W V a b) (N n : ℕ) :
-    DerivTot (((Jher V ψ₀ hψ₀).mand (guard N)).mask fun σ => rank N σ = n)
+    validTot (((Jher V ψ₀ hψ₀).mand (guard N)).mask fun σ => rank N σ = n)
       (heraldBody W) ((Jher V ψ₀ hψ₀).mask fun σ => rank N σ < n) :=
-  DerivTot.conseq (premise W V hψ₀ hB N n)
-    (DerivTot.seq (DerivTot.initProg (fun _ => regA.sig) _)
-      (DerivTot.seq (DerivTot.unitary rAT (gateW W) _)
-        (DerivTot.seq (DerivTot.measure rA measA updM _)
-          (DerivTot.assign incK ((Jher V ψ₀ hψ₀).mask fun σ => rank N σ < n)))))
+  validTot_conseq (premise W V hψ₀ hB N n)
+    (validTot_seq (validTot_init (fun _ => regA.sig) _)
+      (validTot_seq (validTot_unitary rAT (gateW W) _)
+        (validTot_seq (validTot_measure rA measA updM _)
+          (validTot_assign incK ((Jher V ψ₀ hψ₀).mask fun σ => rank N σ < n)))))
     (Assn.le_refl' _)
 
 /-- The source loop rule's invariant-preservation premise. -/
 theorem bodyInvariantDeriv (hB : HeraldedBlock W V a b) (N : ℕ) :
-    DerivTot ((Jher V ψ₀ hψ₀).mand (guard N))
+    validTot ((Jher V ψ₀ hψ₀).mand (guard N))
       (heraldBody W) (Jher V ψ₀ hψ₀) := by
-  apply DerivTot.conseq _ (bodyBackwardDeriv W _) (Assn.le_refl' _)
+  apply validTot_conseq _ (bodyBackwardDeriv W _) (Assn.le_refl' _)
   intro σ
   by_cases hg : guard N σ = true
   · have hk : σ.2 < N := by
@@ -465,19 +463,6 @@ theorem bodyInvariantDeriv (hB : HeraldedBlock W V a b) (N : ℕ) :
     change N - (σ.2 + 1) < N - σ.2
     omega
   · exact Assn.op_zero_le (Assn.mand_op_of_false (by simpa using hg))
-
-/-- **(R-Loop-tot)**: separate invariant preservation and identity-predicate
-decrease, with the integer cast of `N − k` nonnegative everywhere. -/
-theorem loopDeriv (hB : HeraldedBlock W V a b) (N : ℕ) :
-    DerivTot (Jher V ψ₀ hψ₀) (.while (guard N) (heraldBody W))
-      ((Jher V ψ₀ hψ₀).mandNot (guard N)) := by
-  have hmask : (Jher V ψ₀ hψ₀).mask (fun _ => True) = Jher V ψ₀ hψ₀ := by
-    ext σ
-    simp
-  have h := DerivTot.whileLoopSource (A := Jher V ψ₀ hψ₀) (φ := fun _ => True)
-    (fun σ => (rank N σ : ℤ)) (fun _ _ => Int.natCast_nonneg _)
-    (by simpa only [hmask] using bodyInvariantDeriv W V hψ₀ hB N) (bodyIdentityRankDeriv W N)
-  simpa only [hmask] using h
 
 end Chains
 
@@ -506,42 +491,6 @@ theorem pre_le : heraldPre ψ₀ hψ₀ ≤ ((Jher V ψ₀ hψ₀).comp initK).c
   refine le_of_eq ?_
   rw [heraldPre_op, Assn.comp_op, Assn.comp_op, Jher_op,
     Jop_true V ψ₀ (rfl : (initK (initM σ)).1 = true)]
-
-/-- **The generic bounded-RUS derivation**, in the encoded system with
-summed measurement, masked-effect consequence, and the source total-loop rule:
-for **any** repeated circuit satisfying the Kraus-operator
-condition `K₀ = a·V, K₁ = b·1`, the two initialising assignments followed
-by the ranked loop derive
-
-```
-⊢ₜ {1ₐ ⊗ ∣ψ₀⟩⟨ψ₀∣}  m:=1; k:=0; while (m=1 ∧ k<N) do … od  {J ∧ ¬guard} .
-```
--/
-theorem heraldedRusDeriv (hB : HeraldedBlock W V a b) (N : ℕ) :
-    DerivTot (heraldPre ψ₀ hψ₀) (heraldProg N W)
-      ((Jher V ψ₀ hψ₀).mandNot (guard N)) :=
-  DerivTot.conseq (pre_le V hψ₀)
-    (DerivTot.seq (DerivTot.assign initM ((Jher V ψ₀ hψ₀).comp initK))
-      (DerivTot.seq (DerivTot.assign initK (Jher V ψ₀ hψ₀))
-        (loopDeriv W V hψ₀ hB N)))
-    (Assn.le_refl' _)
-
-/-- **The generic bounded-RUS triple**: any repeated circuit satisfying
-the Kraus-operator condition `K₀ = a·V, K₁ = b·1` gives a correct bounded
-RUS program under the ranked total-correctness loop rule,
-
-```
-⊨tot {1ₐ ⊗ ∣ψ₀⟩⟨ψ₀∣}  heraldProg N W  {J ∧ ¬guard} ,
-```
-
-for every target gate `V`, unit data ket `ψ₀` and cap `N`. Semantics: the
-density-matrix / effect one, quantifying over **all** ρ; termination is ranked
-(variant `N − k`), closed by `DerivTot.whileLoopSource` with no meta / almost-sure
-rule. -/
-theorem heraldedRusValid (hB : HeraldedBlock W V a b) (N : ℕ) :
-    validTot (heraldPre ψ₀ hψ₀) (heraldProg N W)
-      ((Jher V ψ₀ hψ₀).mandNot (guard N)) :=
-  (heraldedRusDeriv W V hψ₀ hB N).sound
 
 end Headline
 
@@ -890,20 +839,20 @@ theorem premiseQ (hB : HeraldedBlock W V a b) (N n : ℕ) :
 around the (Ax-Init)+(Ax-Uni)+(Rule-Meas-sum)+(Ax-Ass) chain — the same tree as the
 exact triple, at the quantitative invariant. -/
 theorem bodyDerivQ (hB : HeraldedBlock W V a b) (N n : ℕ) :
-    DerivTot (((Jq V ψ₀ b hb hψ₀ N).mand (guard N)).mask fun σ => rank N σ = n)
+    validTot (((Jq V ψ₀ b hb hψ₀ N).mand (guard N)).mask fun σ => rank N σ = n)
       (heraldBody W) ((Jq V ψ₀ b hb hψ₀ N).mask fun σ => rank N σ < n) :=
-  DerivTot.conseq (premiseQ W V hb hψ₀ hB N n)
-    (DerivTot.seq (DerivTot.initProg (fun _ => regA.sig) _)
-      (DerivTot.seq (DerivTot.unitary rAT (gateW W) _)
-        (DerivTot.seq (DerivTot.measure rA measA updM _)
-          (DerivTot.assign incK ((Jq V ψ₀ b hb hψ₀ N).mask fun σ => rank N σ < n)))))
+  validTot_conseq (premiseQ W V hb hψ₀ hB N n)
+    (validTot_seq (validTot_init (fun _ => regA.sig) _)
+      (validTot_seq (validTot_unitary rAT (gateW W) _)
+        (validTot_seq (validTot_measure rA measA updM _)
+          (validTot_assign incK ((Jq V ψ₀ b hb hψ₀ N).mask fun σ => rank N σ < n)))))
     (Assn.le_refl' _)
 
 /-- The source loop rule's invariant-preservation premise. -/
 theorem bodyInvariantDerivQ (hB : HeraldedBlock W V a b) (N : ℕ) :
-    DerivTot ((Jq V ψ₀ b hb hψ₀ N).mand (guard N))
+    validTot ((Jq V ψ₀ b hb hψ₀ N).mand (guard N))
       (heraldBody W) (Jq V ψ₀ b hb hψ₀ N) := by
-  apply DerivTot.conseq _ (bodyBackwardDeriv W _) (Assn.le_refl' _)
+  apply validTot_conseq _ (bodyBackwardDeriv W _) (Assn.le_refl' _)
   intro σ
   by_cases hg : guard N σ = true
   · have hk : σ.2 < N := by
@@ -919,19 +868,6 @@ theorem bodyInvariantDerivQ (hB : HeraldedBlock W V a b) (N : ℕ) :
     change N - (σ.2 + 1) < N - σ.2
     omega
   · exact Assn.op_zero_le (Assn.mand_op_of_false (by simpa using hg))
-
-/-- **(R-Loop-tot)**, quantitatively: `Jq` is preserved separately, while
-identity-predicate decrease uses the same proof as the exact triple. -/
-theorem loopDerivQ (hB : HeraldedBlock W V a b) (N : ℕ) :
-    DerivTot (Jq V ψ₀ b hb hψ₀ N) (.while (guard N) (heraldBody W))
-      ((Jq V ψ₀ b hb hψ₀ N).mandNot (guard N)) := by
-  have hmask : (Jq V ψ₀ b hb hψ₀ N).mask (fun _ => True) = Jq V ψ₀ b hb hψ₀ N := by
-    ext σ
-    simp
-  have h := DerivTot.whileLoopSource (A := Jq V ψ₀ b hb hψ₀ N) (φ := fun _ => True)
-    (fun σ => (rank N σ : ℤ)) (fun _ _ => Int.natCast_nonneg _)
-    (by simpa only [hmask] using bodyInvariantDerivQ W V hb hψ₀ hB N) (bodyIdentityRankDeriv W N)
-  simpa only [hmask] using h
 
 /-! ### §8f. Entry, exit, and the theorem -/
 
@@ -979,51 +915,6 @@ theorem exitQ_le (N : ℕ) :
     (Jq V ψ₀ b hb hψ₀ N).mandNot (guard N) ≤ succPost V ψ₀ hψ₀ := by
   intro σ
   exact le_of_eq (congrArg (fun A : Assn Store D => A.op σ) (exitQ_eq V hb hψ₀ N))
-
-/-- **The generic success-probability derivation**, in the encoded system
-with summed measurement, masked-effect consequence, and the source total-loop rule:
-
-```
-⊢ₜ { (1 − ‖b‖^{2N}) · (1ₐ ⊗ ∣ψ₀⟩⟨ψ₀∣) }
-     m := 1; k := 0; while (m = 1 ∧ k < N) do … od
-   { [m = 0] · ∣0 ⊗ Vψ₀⟩⟨0 ⊗ Vψ₀∣ } .
-```
-
-The same seven-node tree as the exact triple, at the quantitative invariant;
-the branch weights combine through (Rule-Meas-sum) and `succFloor_step`.
-The final consequence compares masked effects (`exitQ_le`); it does not
-assert that the loop's classical exit condition implies success. -/
-theorem heraldedRusSuccessDeriv (hB : HeraldedBlock W V a b) (N : ℕ) :
-    DerivTot (heraldPreQ b hb N ψ₀ hψ₀) (heraldProg N W) (succPost V ψ₀ hψ₀) :=
-  DerivTot.conseq (preQ_le V hb hψ₀ N)
-    (DerivTot.seq (DerivTot.assign initM (((Jq V ψ₀ b hb hψ₀ N).comp initK)))
-      (DerivTot.seq (DerivTot.assign initK (Jq V ψ₀ b hb hψ₀ N))
-        (loopDerivQ W V hb hψ₀ hB N)))
-    (exitQ_le V hb hψ₀ N)
-
-/-- **The generic success-probability triple**: for any repeated circuit
-satisfying the Kraus-operator condition `K₀ = a·V, K₁ = b·1`,
-
-```
-⊨tot { (1 − ‖b‖^{2N}) · (1ₐ ⊗ ∣ψ₀⟩⟨ψ₀∣) }  heraldProg N W
-     { [m = 0] · ∣0 ⊗ Vψ₀⟩⟨0 ⊗ Vψ₀∣ } .
-```
-
-Semantic reading (Def. of `validTot`, over **every** input ρ): the
-expectation of the scaled intended-input effect lower-bounds the terminal
-expectation of the success-masked projector — and the latter is at most the
-terminal probability of `m = 0`. On the intended input (any unit state of the
-`ψ₀`-sector, e.g. `∣i⟩ₐ ⊗ ψ₀`), the left side is `1 − ‖b‖^{2N}`, so
-
-```
-Pr[m = 0 at exit] ≥ 1 − ‖b‖^{2N} :
-```
-
-the audit's informal residual-failure reading, now a theorem obtained by
-soundness of the encoded system. -/
-theorem heraldedRusSuccessValid (hB : HeraldedBlock W V a b) (N : ℕ) :
-    validTot (heraldPreQ b hb N ψ₀ hψ₀) (heraldProg N W) (succPost V ψ₀ hψ₀) :=
-  (heraldedRusSuccessDeriv W V hb hψ₀ hB N).sound
 
 end QChains
 

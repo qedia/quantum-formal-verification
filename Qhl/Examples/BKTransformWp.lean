@@ -1,4 +1,4 @@
-import Qhl.Examples.BKTransformTriple
+import Qhl.Examples.BKTransformData
 import Qhl.Logic.Source.CountedWp
 import Qhl.Logic.WpSuffixCongr
 
@@ -49,37 +49,37 @@ theorem stepWp_set (lev : S → ℕ) (c : CounterLens S)
   simp only [stepWp_op, hl, hA]
 
 theorem rungIdentity (lev : S → ℕ) (c : CounterLens S) (φ : S → Prop) :
-    SourceDerivTot (SourceAssertion.identity (D := QubitCells L) φ)
-      (rung x emb lev c) (SourceAssertion.identity φ) := by
-  apply SourceDerivTot.cond
-  · refine .conseq (SourceAssertion.entails_refl _)
-      (SourceDerivTot.unitary_identity _ _ _
+    TotDerivable (CQAssertion.identity (D := QubitCells L) φ)
+      (rung x emb lev c) (CQAssertion.identity φ) := by
+  apply TotDerivable.cond
+  · refine .conseq (CQAssertion.entails_refl _)
+      (TotDerivable.unitary_identity _ _ _
         (fun σ h => emb.injective.comp
           (distE_of_live x (σ := (lev σ,c.get σ)) (of_decide_eq_true h.2)))) ?_
-    exact SourceAssertion.entails_ofAssn _ _ _ _ (fun _ h => h.1) (fun _ _ => le_rfl)
-  · refine .conseq ?_ (.skip _) (SourceAssertion.entails_refl _)
-    exact SourceAssertion.entails_ofAssn _ _ _ _ (fun _ h => h.1) (fun _ _ => le_rfl)
+    exact CQAssertion.entails_ofAssn _ _ _ _ (fun _ h => h.1) (fun _ _ => le_rfl)
+  · refine .conseq ?_ (.skip _) (CQAssertion.entails_refl _)
+    exact CQAssertion.entails_ofAssn _ _ _ _ (fun _ h => h.1) (fun _ _ => le_rfl)
 
 theorem levelIdentity (lev : S → ℕ) (c : CounterLens S) (φ : S → Prop)
     (hφ : ∀ σ v, φ (c.set σ v) ↔ φ σ) :
-    SourceDerivTot (SourceAssertion.identity (D := QubitCells L) φ)
-      (level x emb lev c) (SourceAssertion.identity φ) := by
-  apply SourceDerivTot.countedIdentity c (fun _ => 2 ^ x) φ hφ (fun _ _ => rfl)
+    TotDerivable (CQAssertion.identity (D := QubitCells L) φ)
+      (level x emb lev c) (CQAssertion.identity φ) := by
+  apply TotDerivable.countedIdentity c (fun _ => 2 ^ x) φ hφ (fun _ _ => rfl)
   · exact rungIdentity x emb lev c _
-  · intro z; exact rungIdentity x emb lev c _
+  · exact ⟨trivial, trivial⟩
 
 theorem levelDeriv (lev : S → ℕ) (c : CounterLens S) (φ : S → Prop)
     (hl : ∀ σ v, lev (c.set σ v) = lev σ)
     (hφ : ∀ σ v, φ (c.set σ v) ↔ φ σ)
     (Y : Assn S (QubitCells L)) (hY : ∀ σ v, Y.op (c.set σ v) = Y.op σ) :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (wpSuffix (stepWp x emb lev) (2 ^ x) Y 0) φ)
-      (level x emb lev c) (SourceAssertion.ofAssn Y φ) := by
-  refine .conseq (SourceAssertion.entails_refl _)
-    (SourceDerivTot.countedWpBody c (2 ^ x) φ (stepWp x emb lev) Y _ hφ
+    TotDerivable
+      (CQAssertion.ofAssn (wpSuffix (stepWp x emb lev) (2 ^ x) Y 0) φ)
+      (level x emb lev c) (CQAssertion.ofAssn Y φ) := by
+  refine .conseq (CQAssertion.entails_refl _)
+    (TotDerivable.countedWpBody c (2 ^ x) φ (stepWp x emb lev) Y _ hφ
       (stepWp_set x emb lev c hl) hY ?_ ?_) ?_
-  · apply SourceDerivTot.cond
-    · apply SourceDerivTot.unitary_ofAssn _ _ _ _ _ _ (fun _ h => h.1)
+  · apply TotDerivable.cond
+    · apply TotDerivable.unitary_ofAssn _ _ _ _ _ _ (fun _ h => h.1)
         (fun σ h => emb.injective.comp
           (distE_of_live x (σ := (lev σ,c.get σ)) (of_decide_eq_true h.2)))
       intro σ h
@@ -92,16 +92,16 @@ theorem levelDeriv (lev : S → ℕ) (c : CounterLens S) (φ : S → Prop)
         (Assn.ofFam c.get (fun k => wpSuffix (stepWp x emb lev) (2 ^ x) Y (k+1)))
         (fun τ => emb ∘ regE x (lev τ,c.get τ))
         (fun τ => gateE x (lev τ,c.get τ)) hd).symm
-    · refine .conseq ?_ (.skip _) (SourceAssertion.entails_refl _)
-      apply SourceAssertion.entails_ofAssn
+    · refine .conseq ?_ (.skip _) (CQAssertion.entails_refl _)
+      apply CQAssertion.entails_ofAssn
       · intro _ h; exact h.1
       · intro σ h
         apply le_of_eq
         change (wpSuffix (stepWp x emb lev) (2 ^ x) Y (c.get σ)).op σ = _
         rw [wpSuffix_of_lt h.1.2, stepWp_op,
           dif_neg (of_decide_eq_false h.2), Assn.ofFam_op]
-  · intro z; exact rungIdentity x emb lev c _
-  · exact SourceAssertion.entails_ofAssn _ _ _ _ (fun _ h => h.1) (fun _ _ => le_rfl)
+  · exact ⟨trivial, trivial⟩
+  · exact CQAssertion.entails_ofAssn _ _ _ _ (fun _ h => h.1) (fun _ _ => le_rfl)
 
 noncomputable def levelWp (l : ℕ) (Y : Assn S (QubitCells L)) : Assn S (QubitCells L) :=
   wpSuffix (stepWp x emb (fun _ => l)) (2 ^ x) Y 0
@@ -124,21 +124,21 @@ theorem sourceDeriv (cl ck : CounterLens S)
     (Y : Assn S (QubitCells L))
     (hYl : ∀ σ v, Y.op (cl.set σ v) = Y.op σ)
     (hYk : ∀ σ v, Y.op (ck.set σ v) = Y.op σ) :
-    SourceDerivTot (SourceAssertion.ofAssn (pre x emb Y) φ)
-      (prog x emb cl ck) (SourceAssertion.ofAssn Y φ) := by
+    TotDerivable (CQAssertion.ofAssn (pre x emb Y) φ)
+      (prog x emb cl ck) (CQAssertion.ofAssn Y φ) := by
   let F := wpSuffix (levelWp x emb) x Y
   let Z := Assn.ofFam cl.get (fun l => F (l+1))
   have hZ : ∀ σ v, Z.op (ck.set σ v) = Z.op σ := by
     intro σ v
     simp only [Z, Assn.ofFam_op, hlk]
     exact wpSuffix_op_set _ Y ck (levelWp_set x emb ck) hYk _ σ v
-  refine .conseq (SourceAssertion.entails_refl _)
-    (SourceDerivTot.countedWpBody cl x φ (levelWp x emb) Y _ hφl
+  refine .conseq (CQAssertion.entails_refl _)
+    (TotDerivable.countedWpBody cl x φ (levelWp x emb) Y _ hφl
       (levelWp_set x emb cl) hYl ?_ ?_) ?_
   · refine .conseq ?_ (levelDeriv x emb cl.get ck
       (fun σ => φ σ ∧ cl.get σ < x) hlk
-      (fun σ v => by rw [hlk, hφk]) Z hZ) (SourceAssertion.entails_refl _)
-    apply SourceAssertion.entails_ofAssn
+      (fun σ v => by rw [hlk, hφk]) Z hZ) (CQAssertion.entails_refl _)
+    apply CQAssertion.entails_ofAssn
     · intro _ h; exact h
     · intro σ hσ
       apply le_of_eq
@@ -150,9 +150,10 @@ theorem sourceDeriv (cl ck : CounterLens S)
       · intro j _ A B hAB
         simp only [stepWp_op, hAB]
       · rfl
-  · intro z
-    exact levelIdentity x emb cl.get ck _ (fun σ v => by rw [hlk, hφk])
-  · exact SourceAssertion.entails_ofAssn _ _ _ _ (fun _ h => h.1) (fun _ _ => le_rfl)
+  · apply countedProg_preservesParameters
+    · intro σ v; simp only [hlk]
+    · exact ⟨trivial, trivial⟩
+  · exact CQAssertion.entails_ofAssn _ _ _ _ (fun _ h => h.1) (fun _ _ => le_rfl)
 
 end Qhl.BKTransformWp
 

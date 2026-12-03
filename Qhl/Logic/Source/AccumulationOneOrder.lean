@@ -13,16 +13,16 @@ variable {L : Type*} [Fintype L] [DecidableEq L]
 variable {D : L → Type*} [∀ i, Fintype (D i)] [∀ i, DecidableEq (D i)]
 variable [∀ i, Inhabited (D i)] {σT : Type*}
 
-namespace SourceAssertion
+namespace CQAssertion
 
 /-- Rank-one Kraus combination used in the conclusion of Accum1. -/
-noncomputable def krausOne (ψ : σT → Prop) (B : SourceAssertion σT D)
+noncomputable def krausOne (ψ : σT → Prop) (B : CQAssertion σT D)
     (J : σT → EndM D (univ : Finset L))
-    (hJ : ∀ σ, LinearMap.adjoint (J σ) ∘ₗ J σ ≤ 1) : SourceAssertion σT D :=
+    (hJ : ∀ σ, LinearMap.adjoint (J σ) ∘ₗ J σ ≤ 1) : CQAssertion σT D :=
   krausSubnormalized ψ (fun _ : Unit => B) (fun σ _ => J σ) (fun σ => by simpa using hJ σ)
 
 /-- The singleton's domain is precisely the child's domain. -/
-theorem krausOne_toAssn_op (ψ : σT → Prop) (B : SourceAssertion σT D)
+theorem krausOne_toAssn_op (ψ : σT → Prop) (B : CQAssertion σT D)
     (J : σT → EndM D (univ : Finset L))
     (hJ : ∀ σ, LinearMap.adjoint (J σ) ∘ₗ J σ ≤ 1) (σ : σT) :
     (krausOne ψ B J hJ).toAssn.op σ =
@@ -45,7 +45,7 @@ theorem expectE_conj_le_of_state_le (B : Assn σT D)
 /-- At most one classical postcondition contributes at any terminal state.
 The source domination condition then bounds that contribution by the singleton. -/
 theorem accumOne_expect_le {ι : Type*} [Fintype ι]
-    (ψ : ι → σT → Prop) (B : SourceAssertion σT D)
+    (ψ : ι → σT → Prop) (B : CQAssertion σT D)
     (K : σT → ι → EndM D (univ : Finset L))
     (J : σT → EndM D (univ : Finset L))
     (hJ : ∀ σ, LinearMap.adjoint (J σ) ∘ₗ J σ ≤ 1)
@@ -86,7 +86,7 @@ theorem accumOne_expect_le {ι : Type*} [Fintype ι]
 
 /-- The history form of the exclusive-postcondition bound. -/
 theorem accumOne_PostH_le {ι : Type*} [Fintype ι]
-    (ψ : ι → σT → Prop) (B : SourceAssertion σT D)
+    (ψ : ι → σT → Prop) (B : CQAssertion σT D)
     (K : σT → ι → EndM D (univ : Finset L))
     (J : σT → EndM D (univ : Finset L))
     (hJ : ∀ σ, LinearMap.adjoint (J σ) ∘ₗ J σ ≤ 1)
@@ -107,5 +107,5 @@ theorem accumOne_PostH_le {ι : Type*} [Fintype ι]
     exact accumOne_expect_le ψ B K J hJ hexcl hdom s
   · exact hc
 
-end SourceAssertion
+end CQAssertion
 end Qhl

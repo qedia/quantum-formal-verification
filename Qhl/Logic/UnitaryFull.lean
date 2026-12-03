@@ -37,12 +37,12 @@ global operator **is** the operator one started from.
   `QIdx.cast ∘ QIdx.res` are the identity on `QIdx D univ` by structure eta.)
 * `Prog.unitaryAll` — the program `[ut x := V]` for a full register: a literal
   `Prog.unitary` term, inspectable like every other statement.
-* `DerivTot.unitary_state` — **(Ax-Uni) at a pure state**, at a register of any
-  arity: given `regLift r U v = w` for unit vectors `v w`, the syntactic triple
-  `{|v⟩⟨v|} q̄ *= U {|w⟩⟨w|}` is derivable. This is CoqQ's `AxV_UT` in its state
-  form `⊨s {P} [ut x := U] {Q}`, built from the `DerivTot` constructors
-  `.unitary` (Ax-Uni) and `.conseq` (R-Conseq) alone.
-* `DerivTot.unitaryAll_state` — **the headline corollary**: for a full register,
+* `validTot.unitary_state` — **(Ax-Uni) at a pure state**, at a register of any
+  arity: given `regLift r U v = w` for unit vectors `v w`, the semantic triple
+  `{|v⟩⟨v|} q̄ *= U {|w⟩⟨w|}` is valid. This is CoqQ's `AxV_UT` in its state
+  form `⊨s {P} [ut x := U] {Q}`, built from the semantic total-correctness lemmas
+  `validTot_unitary` (Ax-Uni) and `validTot_conseq` (R-Conseq) alone.
+* `validTot.unitaryAll_state` — **the headline corollary**: for a full register,
   the whole gate application is discharged by *one* call whose only hypothesis is
   the mathematical fact `V v = w` about the operator itself — exactly the shape
   of CoqQ's one-line `[ut x := IQFT]` step.
@@ -50,7 +50,7 @@ global operator **is** the operator one started from.
 Everything is generic in the world `L`, the cell-type family `D`, the classical
 state space `σT`, the register and the gate; no example fixture and no particular
 gate appears. Nothing is postulated: every derivation is derived from the
-`DerivTot` constructors, with the library transports doing the work.
+semantic total-correctness lemmas, with the library transports doing the work.
 -/
 
 namespace Qhl
@@ -232,15 +232,15 @@ The hypothesis is the *single* semantic fact that the step moves `v` to `w`;
 everything else — the `Dist(q̄)` side condition (free: `r` is a register, so its
 cells are distinct by construction, and the `unitaryPre` transformer never falls
 into the `0` branch, V7), the conjugation `U†|w⟩⟨w|U = |v⟩⟨v|`, the norm
-witnesses — is discharged here. Built from the `DerivTot` constructors `.unitary`
-(Ax-Uni) and `.conseq` (R-Conseq) alone: no new axiom, no new rule primitive. -/
-theorem DerivTot.unitary_state {k : ℕ} (r : Reg L k) (U : UnitaryOp (TSpace D r.toFun))
+witnesses — is discharged here. Built from the semantic total-correctness lemmas `validTot_unitary`
+(Ax-Uni) and `validTot_conseq` (R-Conseq) alone: no new axiom, no new rule primitive. -/
+theorem validTot.unitary_state {k : ℕ} (r : Reg L k) (U : UnitaryOp (TSpace D r.toFun))
     {v w : HS D (univ : Finset L)} (hv : ‖v‖ = 1) (hw : ‖w‖ = 1)
     (hU : regLift r (U : TSpace D r.toFun →ₗ[ℂ] TSpace D r.toFun) v = w) :
-    DerivTot (σT := σT) (Assn.ofState v hv)
+    validTot (σT := σT) (Assn.ofState v hv)
       (.unitary k (RegExpr.const r) fun _ => U)
       (Assn.ofState w hw) := by
-  refine DerivTot.conseq ?_ (DerivTot.unitary (RegExpr.const r) (fun _ => U) _)
+  refine validTot_conseq ?_ (validTot_unitary (RegExpr.const r) (fun _ => U) _)
     (Assn.le_refl' _)
   intro σ
   refine le_of_eq (Eq.symm (Eq.trans
@@ -260,13 +260,13 @@ mathematical fact one proves about e.g. an inverse Fourier transform. The
 theorem consumes it at any full-coverage register of the world, which is what
 makes CoqQ's `[ut x := IQFT]` step (`example.v:1005`) one line there and one line
 here. The bridge is `regLift_fullGate`. -/
-theorem DerivTot.unitaryAll_state {k : ℕ} (r : Reg L k) (hr : r.sig = (univ : Finset L))
+theorem validTot.unitaryAll_state {k : ℕ} (r : Reg L k) (hr : r.sig = (univ : Finset L))
     (V : UnitaryOp (HS D (univ : Finset L))) {v w : HS D (univ : Finset L)}
     (hv : ‖v‖ = 1) (hw : ‖w‖ = 1)
     (hV : (V : HS D (univ : Finset L) →ₗ[ℂ] HS D (univ : Finset L)) v = w) :
-    DerivTot (σT := σT) (Assn.ofState v hv)
+    validTot (σT := σT) (Assn.ofState v hv)
       (Prog.unitaryAll (σT := σT) r hr V) (Assn.ofState w hw) :=
-  DerivTot.unitary_state r _ hv hw (by rw [regLift_fullGate_apply]; exact hV)
+  validTot.unitary_state r _ hv hw (by rw [regLift_fullGate_apply]; exact hV)
 
 /-! ## §5. Whole-block gates on tuple product states, and (Ax-Uni)+frame at any
 register
@@ -287,11 +287,11 @@ CoqQ's `QFT_sub_cast` reuse (`example.v:176`) composed with the frame `RV_Frame`
   gate `r.fullGate D hr V` on the *tuple* space of any `k`-cell register `r`,
   i.e. exactly the hypothesis `hG` that the arity-general frame bridge
   `regLift_regGate_prodV` consumes.
-* `DerivTot.unitary_reg_prodV` — **the arity-general reuse workhorse**: the
-  sibling of `DerivTot.unitary_pair_prodV` (`Qhl/Logic/Frame.lean` §4) at any
+* `validTot.unitary_reg_prodV` — **the arity-general reuse workhorse**: the
+  sibling of `validTot.unitary_pair_prodV` (`Qhl/Logic/Frame.lean` §4) at any
   arity. A gate proved on its own `k`-cell world is applied at *any* `k` cells
   of *any* world, the whole complement being framed. Derived from
-  `DerivTot.unitary_state` (§4) and the library tensor bridge alone: (Ax-Uni) +
+  `validTot.unitary_state` (§4) and the library tensor bridge alone: (Ax-Uni) +
   (R-Conseq), no new axiom and no new rule primitive.
 
 Composing the two, a proved `n`-qubit subroutine triple is reusable inside an
@@ -340,7 +340,7 @@ CoqQ's `AxV_UT` (`qhl.v:1623`) composed with `RV_Frame` (`qhl.v:1815`):
 ⊢ₜ {⊗ᵢ ψᵢ}  q̄ *= G  {⊗ᵢ φᵢ}     given  G (⊗ⱼ ψ_{q̄ⱼ}) = ⊗ⱼ φ_{q̄ⱼ}  and  φ = ψ off q̄
 ```
 
-The arity-general sibling of `DerivTot.unitary_pair_prodV`
+The arity-general sibling of `validTot.unitary_pair_prodV`
 (`Qhl/Logic/Frame.lean` §4). The gate hypothesis `hG` lives **entirely inside
 the gate's own `k`-cell tuple world** `TSpace D r.toFun` — the subroutine's `n`
 qubits — and the theorem consumes it at whichever `k` cells of whichever world
@@ -350,20 +350,20 @@ A `k`-qubit subroutine proved once is therefore reusable at every placement,
 with no re-derivation and no `m`-dependent bookkeeping; `Reg.fullGate_tupleV`
 supplies `hG` from a fact stated about the operator alone.
 
-Derived from `DerivTot.unitary_state` (§4) — itself the `DerivTot` constructors
-`.unitary` (Ax-Uni) and `.conseq` (R-Conseq) alone — plus the library tensor
+Derived from `validTot.unitary_state` (§4) — itself the semantic total-correctness lemmas
+`validTot_unitary` (Ax-Uni) and `validTot_conseq` (R-Conseq) alone — plus the library tensor
 bridge `regLift_regGate_prodV`: no new axiom, no new rule primitive, no appeal
 to soundness. -/
-theorem DerivTot.unitary_reg_prodV {k : ℕ} (r : Reg L k) (G : UnitaryOp (TSpace D r.toFun))
+theorem validTot.unitary_reg_prodV {k : ℕ} (r : Reg L k) (G : UnitaryOp (TSpace D r.toFun))
     (ψ φ : ∀ i, EuclideanSpace ℂ (D i)) (hψ : ∀ i, ‖ψ i‖ = 1) (hφ : ∀ i, ‖φ i‖ = 1)
     (hout : ∀ i ∈ (univ : Finset L) \ r.sig, φ i = ψ i)
     (hG : (G : TSpace D r.toFun →ₗ[ℂ] TSpace D r.toFun)
         (tupleV D r.toFun fun j => ψ (r j)) = tupleV D r.toFun fun j => φ (r j)) :
-    DerivTot (σT := σT)
+    validTot (σT := σT)
       (Assn.ofState (prodV D (W := (univ : Finset L)) ψ) (norm_prodV_eq_one ψ hψ))
       (.unitary k (RegExpr.const r) fun _ => G)
       (Assn.ofState (prodV D (W := (univ : Finset L)) φ) (norm_prodV_eq_one φ hφ)) :=
-  DerivTot.unitary_state r G (norm_prodV_eq_one ψ hψ) (norm_prodV_eq_one φ hφ)
+  validTot.unitary_state r G (norm_prodV_eq_one ψ hψ) (norm_prodV_eq_one φ hφ)
     (regLift_regGate_prodV r G ψ φ hout hG)
 
 end Qhl

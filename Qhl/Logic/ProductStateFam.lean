@@ -17,7 +17,7 @@ theorem Assn.ofFam_prodA (g : σT → ℕ)
   rfl
 
 /-- Single-cell action at a classical-state-indexed product family. -/
-theorem DerivTot.countedRung_single_fam (rE : RegExpr σT L 1)
+theorem validTot.countedRung_single_fam (rE : RegExpr σT L 1)
     (gE : ∀ σ, UnitaryOp (TSpace D (rE σ))) {φ : σT → Prop}
     (a : σT → L) (U : ∀ σ, UnitaryOp (EuclideanSpace ℂ (D (a σ))))
     {v w : σT → ∀ i, EuclideanSpace ℂ (D i)}
@@ -28,17 +28,17 @@ theorem DerivTot.countedRung_single_fam (rE : RegExpr σT L 1)
     (hstep : ∀ σ, φ σ → Function.update (v σ) (a σ)
         ((U σ : EuclideanSpace ℂ (D (a σ)) →ₗ[ℂ] EuclideanSpace ℂ (D (a σ)))
           (v σ (a σ))) = w σ) :
-    DerivTot
+    validTot
       ((Assn.ofStateFam (fun σ => prodV D (W := univ) (v σ))
         (fun σ => norm_prodV_eq_one _ (hv σ))).mask φ) (.unitary 1 rE gE)
       ((Assn.ofStateFam (fun σ => prodV D (W := univ) (w σ))
         (fun σ => norm_prodV_eq_one _ (hw σ))).mask φ) :=
-  DerivTot.countedRung_fam rE gE _ _ fun σ hσ => by
+  validTot.countedRung_fam rE gE _ _ fun σ hσ => by
     obtain ⟨hinj, hK⟩ := hlift σ hσ
     exact ⟨hinj, by rw [hK, regLift_singleGate_prodV, hstep σ hσ]⟩
 
 /-- Two-cell action at a classical-state-indexed product family. -/
-theorem DerivTot.countedRung_pair_fam (rE : RegExpr σT L 2)
+theorem validTot.countedRung_pair_fam (rE : RegExpr σT L 2)
     (gE : ∀ σ, UnitaryOp (TSpace D (rE σ))) {φ : σT → Prop}
     (a b : σT → L) (hab : ∀ σ, φ σ → a σ ≠ b σ)
     (G : ∀ σ, UnitaryOp (EuclideanSpace ℂ (D (a σ) × D (b σ))))
@@ -53,12 +53,12 @@ theorem DerivTot.countedRung_pair_fam (rE : RegExpr σT L 2)
         (G σ : EuclideanSpace ℂ (D (a σ) × D (b σ)) →ₗ[ℂ]
           EuclideanSpace ℂ (D (a σ) × D (b σ))) (vpair (v σ (a σ)) (v σ (b σ))) = vpair u' v' ∧
         Function.update (Function.update (v σ) (a σ) u') (b σ) v' = w σ) :
-    DerivTot
+    validTot
       ((Assn.ofStateFam (fun σ => prodV D (W := univ) (v σ))
         (fun σ => norm_prodV_eq_one _ (hv σ))).mask φ) (.unitary 2 rE gE)
       ((Assn.ofStateFam (fun σ => prodV D (W := univ) (w σ))
         (fun σ => norm_prodV_eq_one _ (hw σ))).mask φ) :=
-  DerivTot.countedRung_fam rE gE _ _ fun σ hσ => by
+  validTot.countedRung_fam rE gE _ _ fun σ hσ => by
     obtain ⟨hinj, hK⟩ := hlift σ hσ
     obtain ⟨u', v', hG, hupd⟩ := hact σ hσ
     exact ⟨hinj, by

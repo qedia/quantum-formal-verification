@@ -53,7 +53,7 @@ program, no gate, no example fixture is named anywhere below).
   of *one-cell disjoint* gates on a product state (the `applyOn` normal form
   of `Qhl/Logic/ForRule.lean`); `chainOp_chain` / `chainOp_finRange_family`
   evaluate a chain along a *stage-indexed family* of states — the `chainOp`
-  counterpart of `DerivTot.forProg_chain` / `forProg_finRange_chain`, so that
+  counterpart of `validTot.forProg_chain` / `forProg_finRange_chain`, so that
   a consumer never inducts over its own gate list.
 
 * §6 **The effect algebra of an orthonormal outcome set.**
@@ -73,7 +73,7 @@ program, no gate, no example fixture is named anywhere below).
 
 Nothing here is postulated and nothing here is a new rule: §3 is a *display*
 of `Assn.unitaryPre`, §4 a computation of `expect`, and the rest is state
-algebra. `DerivTot`, `validTot` and `DerivTot.sound` are untouched.
+algebra. The history semantics is unchanged.
 -/
 
 namespace Qhl
@@ -235,7 +235,7 @@ theorem chainOp_single_prodV (l : List L) (hl : l.Nodup)
   chainOp_single_prodV_aux l hl U ψ
 
 /-- **The stage-chain collapse of `chainOp` over an arbitrary index list** —
-the `chainOp` counterpart of `DerivTot.forProg_chain`: give a family
+the `chainOp` counterpart of `validTot.forProg_chain`: give a family
 `v : ℕ → HS D univ` of intermediate states and one step law per position of
 the list, and the whole composite is evaluated. The induction lives here, so
 a consumer never inducts over its own gate list. -/

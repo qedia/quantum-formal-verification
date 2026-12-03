@@ -13,10 +13,10 @@ variable {L : Type*} [Fintype L] [DecidableEq L]
 variable {D : L → Type*} [∀ i, Fintype (D i)] [∀ i, DecidableEq (D i)]
 variable {σT : Type*} [∀ i, Inhabited (D i)]
 
-/-- Preserve a classical condition using only the existing proof constructors. -/
-theorem DerivTot.mask_preserved {A B : Assn σT D} {P : Prog σT D}
-    (h : DerivTot A P B) (φ : σT → Prop) (hp : P.Preserves φ) :
-    DerivTot (A.mask φ) P (B.mask φ) := by
+/-- Preserve a classical condition through semantic scaling. -/
+theorem validTot.mask_preserved {A B : Assn σT D} {P : Prog σT D}
+    (h : validTot A P B) (φ : σT → Prop) (hp : P.Preserves φ) :
+    validTot (A.mask φ) P (B.mask φ) := by
   classical
   let c : σT → ℝ := fun σ => if φ σ then 1 else 0
   have h0 : ∀ σ, 0 ≤ c σ := fun σ => by simp only [c]; split <;> norm_num

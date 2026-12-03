@@ -117,6 +117,16 @@ theorem control_pow_vpair_phaseKet (V : UnitaryOp (EuclideanSpace ℂ β))
       = vpair (phaseKet (φ + (m : ℝ) * θ)) w := by
   rw [control_vpair_eigen _ (unitary_pow_eigen V hV m), phase_phaseKet]
 
+/-- A controlled power on a plus control and an eigenvector. The phase is
+inferred from the supplied eigenrelation, without unfolding the vector. -/
+theorem control_pow_vpair_qplus (V : UnitaryOp (EuclideanSpace ℂ β))
+    {w : EuclideanSpace ℂ β} {θ : ℝ}
+    (hV : (V : EuclideanSpace ℂ β →ₗ[ℂ] EuclideanSpace ℂ β) w
+        = Complex.exp ((θ : ℂ) * Complex.I) • w) (m : ℕ) :
+    (control (V ^ m) : EuclideanSpace ℂ (Bool × β) →ₗ[ℂ] EuclideanSpace ℂ (Bool × β))
+        (vpair qplus w) = vpair (phaseKet ((m : ℝ) * θ)) w := by
+  simpa only [phaseKet_zero, zero_add] using control_pow_vpair_phaseKet V hV m 0
+
 /-- The controlled gate is the identity on a product vector whose control
 factor is `∣0⟩`: the `false` block of `BControl` is `1`. -/
 theorem control_vpair_q0 (V : UnitaryOp (EuclideanSpace ℂ β)) (w : EuclideanSpace ℂ β) :

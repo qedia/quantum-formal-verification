@@ -2,7 +2,7 @@ import Qhl.Logic.ForRule
 import Qhl.Gate.Phase
 
 /-!
-# The frame / `n → m` qubit-embedding rules of `QHL⁺_tot` at a unitary step
+# The frame / `n → m` qubit-embedding rules of `Qhl⁺_tot` at a unitary step
 
 CoqQ's frame rules `RV_Frame` and `RV_Framel` (`example/coqq_paper/qhl.v:1815`
 and `:1824`) transport a proved triple across an untouched region:
@@ -25,14 +25,14 @@ reindexing. This file is that layer for a **unitary step**.
   of such a gate acts on the two factors it names and fixes every other factor.
   The `k = 1` case is the library's `liftF_singleGate_prodV`; both are corollaries
   of the arity-general block bridge `liftF_regOp_tenv` (CoqQ `lift_lf`).
-* `DerivTot.unitary_pair_prodV` — **the workhorse**: (Ax-Uni) plus the frame, at
+* `validTot.unitary_pair_prodV` — **the workhorse**: (Ax-Uni) plus the frame, at
   a pair of cells, on a product state. Its gate hypothesis
   `hG : G (ψ a ⊗ ψ b) = u' ⊗ v'` lives *entirely inside the gate's own two-cell
   world* — the `n = 2` computation — and the theorem consumes it at an arbitrary
   pair of cells `a ≠ b` of an arbitrary world `L` — the `m`-cell circuit — with
   the whole complement framed. A two-qubit fact proved once is therefore reusable
   at every placement, with no re-derivation and no `m`-dependent bookkeeping.
-* `DerivTot.unitary_tenv` — the **arity-general** form, stated in exactly CoqQ's
+* `validTot.unitary_tenv` — the **arity-general** form, stated in exactly CoqQ's
   `{P} S {Q} ⊢ {P ⊗ R} S {Q ⊗ R}` shape: for a register `r` of any arity, the
   state splits as `v ⊗ R` with `v` on `r.sig` and the frame `R` on the complement
   `univ \ r.sig`, and the step moves `v` to `r.op U v` leaving `R` alone.
@@ -40,7 +40,7 @@ reindexing. This file is that layer for a **unitary step**.
   frame lives on `univ \ r.sig` by construction, so no side condition is needed.
 
 **Nothing is postulated.** Every derivation in this file is built from the two
-`DerivTot` constructors `.unitary` (Ax-Uni) and `.conseq` (R-Conseq) alone, with
+semantic total-correctness lemmas `validTot_unitary` (Ax-Uni) and `validTot_conseq` (R-Conseq) alone, with
 the library tensor bridge (`liftF_regOp_tenv` / `prodV_split`) doing the
 transport: no new axiom, no new rule primitive, no appeal to soundness.
 
@@ -320,25 +320,25 @@ the frame `R` of CoqQ's `RV_Frame` and is carried through untouched (that is
 `regLift_pairGate_prodV`). So a two-qubit subroutine proved once is reusable at
 every placement inside an `m`-qubit circuit, with no re-derivation.
 
-Derived from the `DerivTot` constructors `.unitary` (Ax-Uni) and `.conseq`
+Derived from the semantic total-correctness lemmas `validTot_unitary` (Ax-Uni) and `validTot_conseq`
 (R-Conseq) alone, plus the library tensor bridge: no new axiom, no new rule
 primitive. `Dist(q̄)` holds by construction (`Reg.pair`'s injectivity), so the
 `unitaryPre` transformer never falls into the `0` branch (V7). -/
-theorem DerivTot.unitary_pair_prodV (a b : L) (hab : a ≠ b)
+theorem validTot.unitary_pair_prodV (a b : L) (hab : a ≠ b)
     (G : UnitaryOp (EuclideanSpace ℂ (D a × D b)))
     {u' : EuclideanSpace ℂ (D a)} {v' : EuclideanSpace ℂ (D b)}
     (ψ : ∀ i, EuclideanSpace ℂ (D i)) (hψ : ∀ i, ‖ψ i‖ = 1)
     (hG : (G : EuclideanSpace ℂ (D a × D b) →ₗ[ℂ] EuclideanSpace ℂ (D a × D b))
         (vpair (ψ a) (ψ b)) = vpair u' v')
     (hu' : ‖u'‖ = 1) (hv' : ‖v'‖ = 1) :
-    DerivTot (σT := σT)
+    validTot (σT := σT)
       (Assn.ofState (prodV D (W := (univ : Finset L)) ψ) (norm_prodV_eq_one ψ hψ))
       (Prog.unitary2 a b hab G)
       (Assn.ofState
         (prodV D (W := (univ : Finset L)) (Function.update (Function.update ψ a u') b v'))
         (norm_prodV_eq_one _ (norm_update_update_eq_one a b ψ hψ hu' hv'))) := by
-  refine DerivTot.conseq ?_
-    (DerivTot.unitary (RegExpr.const (Reg.pair a b hab)) (fun _ => pairGate a b hab G) _)
+  refine validTot_conseq ?_
+    (validTot_unitary (RegExpr.const (Reg.pair a b hab)) (fun _ => pairGate a b hab G) _)
     (Assn.le_refl' _)
   intro σ
   refine le_of_eq (Eq.symm (Eq.trans
@@ -408,12 +408,12 @@ tuple space `TSpace D r.toFun` (the subroutine's own world) becomes a triple in
 the `m`-cell world `L` at whichever cells `r` names, `QFT_sub_cast`-style
 (`example.v:176`), the recast being the reindexing `Reg.encode` and nothing more.
 
-Derived from the `DerivTot` constructors `.unitary` (Ax-Uni) and `.conseq`
+Derived from the semantic total-correctness lemmas `validTot_unitary` (Ax-Uni) and `validTot_conseq`
 (R-Conseq) alone, plus the library tensor bridge `liftF_regGate_tenv`: no new
 axiom, no new rule primitive. -/
-theorem DerivTot.unitary_tenv {k : ℕ} (r : Reg L k) (U : UnitaryOp (TSpace D r.toFun))
+theorem validTot.unitary_tenv {k : ℕ} (r : Reg L k) (U : UnitaryOp (TSpace D r.toFun))
     (v : HS D r.sig) (w : HS D ((univ : Finset L) \ r.sig)) (hv : ‖v‖ = 1) (hw : ‖w‖ = 1) :
-    DerivTot (σT := σT)
+    validTot (σT := σT)
       (Assn.ofState (castH D (union_sdiff_of_subset (subset_univ r.sig)) (tenv D v w))
         (norm_castH_tenv_eq_one v w hv hw))
       (.unitary k (RegExpr.const r) fun _ => U)
@@ -421,7 +421,7 @@ theorem DerivTot.unitary_tenv {k : ℕ} (r : Reg L k) (U : UnitaryOp (TSpace D r
         (castH D (union_sdiff_of_subset (subset_univ r.sig))
           (tenv D (r.op D (U : TSpace D r.toFun →ₗ[ℂ] TSpace D r.toFun) v) w))
         (norm_castH_tenv_eq_one _ w (norm_reg_op_eq_one r U hv) hw)) := by
-  refine DerivTot.conseq ?_ (DerivTot.unitary (RegExpr.const r) (fun _ => U) _)
+  refine validTot_conseq ?_ (validTot_unitary (RegExpr.const r) (fun _ => U) _)
     (Assn.le_refl' _)
   intro σ
   refine le_of_eq (Eq.symm (Eq.trans

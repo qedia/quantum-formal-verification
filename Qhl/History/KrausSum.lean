@@ -121,6 +121,168 @@ theorem sum_NTH_krausMap {ι : Type*} [Fintype ι]
     _ = (c.mass : ℝ≥0∞) := sum_massE_conj (K c.cls) (hK c.cls) c.q
     _ = NTH c + TermH c := by rw [add_comm, TermH_add_NTH]
 
+/-- A subnormalized family can only decrease total trace mass. -/
+theorem sum_massE_conj_le {ι : Type*} [Fintype ι]
+    (K : ι → EndM D (univ : Finset L))
+    (hK : (∑ i, LinearMap.adjoint (K i) ∘ₗ K i) ≤ 1) (ρ : PDensity D) :
+    ∑ i, ((ρ.conj (K i)).mass : ℝ≥0∞) ≤ (ρ.mass : ℝ≥0∞) := by
+  let s : CQState Unit D := ⟨(), ρ⟩
+  have he := expectE_kraus_sum (fun _ : ι => (Assn.one : Assn Unit D).op)
+    (fun _ σ => (Assn.one : Assn Unit D).isPositive σ) (fun _ => K) s
+  simp only [expectE_one, Assn.one_op, Module.End.one_eq_id,
+    LinearMap.id_comp] at he
+  rw [← he, ← expectE_one s]
+  exact expectE_mono (fun _ => hK) s
+
+private theorem stepMass_eq_of_ne_nil (P : Prog σT D) (σ : σT) (ρ : PDensity D)
+    (h : stepProg P σ ρ ≠ []) : stepMass P σ ρ = ρ.mass := by
+  induction P generalizing σ ρ with
+  | skip => simp
+  | assign f => simp
+  | init S => simp
+  | unitary k r U =>
+      by_cases hi : Function.Injective (r σ)
+      · exact stepMass_unitary r U σ ρ hi
+      · exact (h (stepProg_unitary_of_not_dist r U σ ρ hi)).elim
+  | measure m k r M upd =>
+      by_cases hi : Function.Injective (r σ)
+      · exact stepMass_measure r M upd σ ρ hi
+      · exact (h (stepProg_measure_of_not_dist r M upd σ ρ hi)).elim
+  | seq P Q ih _ =>
+      have hp : stepProg P σ ρ ≠ [] := by
+        intro he
+        apply h
+        simp [stepProg_seq, he]
+      change ((stepProg (.seq P Q) σ ρ).map Config.mass).sum = ρ.mass
+      rw [stepProg_seq, List.map_map]
+      change stepMass P σ ρ = ρ.mass
+      exact ih σ ρ hp
+  | ite b P Q _ _ => simp [stepMass, Config.mass]
+  | «while» b P _ =>
+      by_cases hb : b σ
+      · simp [stepMass, stepProg_while_true b P σ ρ hb, Config.mass]
+      · simp [stepMass, stepProg_while_false b P σ ρ (by simpa using hb), Config.mass]
+
+private theorem cfgStepMass_eq_of_ne_nil (c : Config σT D) (h : next c ≠ []) :
+    cfgStepMass c = c.mass := by
+  obtain ⟨ctrl, σ, ρ⟩ := c
+  cases ctrl with
+  | done => exact (h rfl).elim
+  | running P => exact stepMass_eq_of_ne_nil P σ ρ h
+
+/-- Finite residual trace includes stuck executions, whose mass is retained. -/
+private noncomputable def residualMass : ℕ → Config σT D → ℝ≥0∞
+  | 0, c => c.mass
+  | n + 1, c => if c.isDone then 0 else
+      if next c = [] then c.mass else ((next c).map (residualMass n)).sum
+
+private theorem TermUpTo_succ_next (c : Config σT D) (n : ℕ) :
+    TermUpTo c (n + 1) = termMassE c 0 +
+      ((next c).map fun d => TermUpTo d n).sum := by
+  induction n with
+  | zero => simp [TermUpTo]
+  | succ n ih =>
+      simp only [TermUpTo, Finset.sum_range_succ] at ih ⊢
+      rw [ih]
+      simp only [termMassE, dSum_succ, List.sum_map_add]
+      exact add_assoc _ _ _
+
+private theorem residualMass_balance (n : ℕ) (c : Config σT D) :
+    TermUpTo c n + residualMass n c = (c.mass : ℝ≥0∞) := by
+  induction n generalizing c with
+  | zero => simp [TermUpTo, residualMass]
+  | succ n ih =>
+      rw [TermUpTo_succ_next, residualMass]
+      by_cases hd : c.isDone = true
+      · rw [if_pos hd, next_eq_nil_of_isDone hd]
+        simp [termMassE, dSum_zero, dVal_of_isDone hd, Config.st, Config.mass]
+      · rw [if_neg hd]
+        have hr : c.isDone = false := Bool.eq_false_of_not_eq_true hd
+        rw [termMassE_zero_of_not_isDone hr, zero_add]
+        split_ifs with hn
+        · simp [hn]
+        · rw [← List.sum_map_add]
+          have he : (fun d : Config σT D => TermUpTo d n + residualMass n d) =
+              (fun d => (d.mass : ℝ≥0∞)) := funext (ih ·)
+          rw [he]
+          have hcast : ∀ l : List (Config σT D),
+              (l.map fun d => (d.mass : ℝ≥0∞)).sum =
+                (((l.map Config.mass).sum : ℝ≥0) : ℝ≥0∞) := by
+            intro l
+            induction l with
+            | nil => simp
+            | cons d l ihl =>
+                simp only [List.map_cons, List.sum_cons, ENNReal.coe_add, ihl]
+          rw [hcast]
+          exact congrArg (fun x : ℝ≥0 => (x : ℝ≥0∞))
+            (cfgStepMass_eq_of_ne_nil c hn)
+
+private theorem residualMass_eq (n : ℕ) (c : Config σT D) :
+    residualMass n c = (c.mass : ℝ≥0∞) - TermUpTo c n := by
+  rw [← residualMass_balance n c]
+  exact (ENNReal.add_sub_cancel_left (TermUpTo_ne_top c n)).symm
+
+private theorem sum_residualMass_krausMap_le {ι : Type*} [Fintype ι]
+    (K : σT → ι → EndM D (univ : Finset L))
+    (hK : ∀ σ, (∑ i, LinearMap.adjoint (K σ i) ∘ₗ K σ i) ≤ 1)
+    (n : ℕ) (c : Config σT D)
+    (hc : ∀ i, c.ctrl.KrausFrame (fun σ => K σ i)) :
+    ∑ i, residualMass n (c.krausMap (fun σ => K σ i)) ≤ residualMass n c := by
+  induction n generalizing c with
+  | zero => exact sum_massE_conj_le (K c.cls) (hK c.cls) c.q
+  | succ n ih =>
+      simp only [residualMass, Config.krausMap_isDone, (hc _).next_map]
+      by_cases hd : c.isDone = true
+      · simp [hd]
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte, List.map_eq_nil_iff]
+        by_cases hn : next c = []
+        · simp only [hn, ↓reduceIte]
+          exact sum_massE_conj_le (K c.cls) (hK c.cls) c.q
+        · simp only [hn, ↓reduceIte, List.map_map, Function.comp_def]
+          have hex : ∀ l : List (Config σT D),
+              (∑ i, (l.map fun d => residualMass n
+                (d.krausMap (fun σ => K σ i))).sum) =
+              (l.map fun d => ∑ i, residualMass n
+                (d.krausMap (fun σ => K σ i))).sum := by
+            intro l
+            induction l with
+            | nil => simp
+            | cons d l ihl => simp [Finset.sum_add_distrib, ihl]
+          rw [hex]
+          exact List.sum_le_sum fun d hd => ih d (fun i => (hc i).next_closed hd)
+
+/-- Subnormalized framed branches cannot increase nontermination mass.
+Finite residuals retain malformed-register losses; no positivity of a
+subtracted output density is assumed. -/
+theorem sum_NTH_krausMap_le {ι : Type*} [Fintype ι]
+    (K : σT → ι → EndM D (univ : Finset L))
+    (hK : ∀ σ, (∑ i, LinearMap.adjoint (K σ i) ∘ₗ K σ i) ≤ 1)
+    (c : Config σT D) (hc : ∀ i, c.ctrl.KrausFrame (fun σ => K σ i)) :
+    (∑ i, NTH (c.krausMap (fun σ => K σ i))) ≤ NTH c := by
+  have hbound : ∀ n, (∑ i, NTH (c.krausMap (fun σ => K σ i))) ≤
+      residualMass n c := by
+    intro n
+    refine le_trans (Finset.sum_le_sum fun i _ => ?_)
+      (sum_residualMass_krausMap_le K hK n c hc)
+    rw [residualMass_eq]
+    change NT _ ≤ _
+    exact tsub_le_tsub_left (by
+      change TermUpTo _ n ≤ TermH _
+      rw [TermH_eq_tsum]
+      exact ENNReal.sum_le_tsum (Finset.range n)) _
+  have hz : expectE (fun _ : σT => (0 : EndM D (univ : Finset L))) =
+      (fun _ => 0) := by
+    funext s
+    simp [expectE, expect]
+  have hp : PostH c (fun _ => (0 : EndM D (univ : Finset L))) = 0 := by
+    rw [PostH_eq_tsum (fun _ => by simp)]
+    simp [postAtE, hz]
+  have h := le_PostH_add_NT_of_forall_le_Val
+    (A := fun _ => (0 : EndM D (univ : Finset L))) (fun _ => by simp)
+    (c := c) (fun n => by
+      simpa [Val, PostUpTo, postAtE, hz, ← residualMass_eq] using hbound n)
+  simpa [hp, NTH] using h
+
 /-- The summed branch post-expectations are the post-expectation of the
 Kraus-transformed finite family. -/
 theorem sum_PostH_krausMap {ι : Type*} [Fintype ι]

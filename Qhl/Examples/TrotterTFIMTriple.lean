@@ -1,4 +1,7 @@
+import Qhl.Logic.Syntax.ProductRules
+import Qhl.Logic.Source.PreservedScalar
 import Qhl.Logic.Source.StateApproximation
+import Qhl.Logic.Source.CountedStateChain
 import Qhl.Logic.Soundness
 import Qhl.Logic.CountedStateChain
 import Qhl.Register.TFIMApprox
@@ -57,7 +60,7 @@ them.  The two **layer characterizations** proved there — `AOp_pmState` (the
 phase of `E_ZZ(y) = Σ_j (b j)·z(y_j)z(y_{j+1})` on the computational basis) —
 justify reading `W(θ/N)^N` as `(e^{-i(θ/N)H_ZZ} e^{-i(θ/N)H_X})^N`, the
 first-order product formula for `e^{-iθH}` — and the **closed-form finals**
-`tfimDerivExp`/`tfimValidExp` (§7b) make that reading a theorem: their
+`tfimSourceDerivExp`/`tfimValidExp` (§7b) make that reading a theorem: their
 postcondition is literally `(e^{-i(θ/N)·HZZ} e^{-i(θ/N)·HX})^N ∣ψ⟩`, stated
 against the independently defined Hamiltonians `HX = Σ_j (a j)·X_j`,
 `HZZ = Σ_j (b j)·Z_jZ_{j+1}` and the operator exponential `expOp`
@@ -68,7 +71,7 @@ against the independently defined Hamiltonians `HX = Σ_j (a j)·X_j`,
 interpretation (Lean's totalized division would make the term well-typed but
 meaningless).
 
-The approximation theorem `tfimDerivApprox` (§8) additionally compares the
+The approximation theorem `tfimSourceDerivApprox` additionally compares the
 program with the target evolution `expOp (-iθ • (HX + HZZ))`. For an error
 tolerance ε at least `θ²/(2N) ‖[HX,HZZ]‖`, it derives the normalized effects
 `|ψ⟩⟨ψ|/(1+ε)` and `(|Uθψ⟩⟨Uθψ|+εI)/(1+ε)`. The finite-step operator-norm
@@ -77,18 +80,15 @@ modules. Scaling the existing constructor derivation and applying (R-Conseq)
 retains validity for every input density operator. The limit as N tends to
 infinity is not a separate theorem here.
 
-**How each loop is closed.** The outer loop uses `DerivTot.whileLoopSource`
-with separate invariant preservation and identity-predicate decrease. Its
-integer rank is the cast of `N − σ.1`, nonnegative everywhere. The invariant
-is the raw family `sW` masked by `i ≤ N`, so the exit counter is exactly `N`.
-Each rotation layer uses `DerivTot.countedStateChain_relSource` along the
-store-indexed families `chi1` and `chi2`, under any predicate on the slice
-counter. The invariant derivation carries the outer guard through these
-layers. The independent identity derivation preserves the outer guard and
-integer rank equality on all quantum inputs, before the assignment decreases
-the rank. Each layer separately supplies a state-family gate step and an
-identity-mask gate step, with distinctness on its inner guard. The gate actions
-are `chi1_succ` and `chi2_succ`; the endpoint equation is `chi2_top`.
+**How each loop is closed.** The source counted helpers use the sole
+product-store `TotDerivable.whileLoop` rule. Its lifted body jointly preserves
+the invariant and decreases the integer rank. The outer rank is the cast of
+`N − σ.1`; the invariant includes `i ≤ N`, so the exit counter is exactly `N`.
+The rotation layers use `Syntax.stateLoop` along the closed vectors `chi1` and
+`chi2`. Structural preservation of the outer counter carries the frozen rank
+through both layers; the final assignment decreases it. Each gate step retains
+its register-distinctness condition. The local actions are `chi1_succ` and
+`chi2_succ`; the endpoint equation is `chi2_top`.
 
 -/
 
@@ -251,52 +251,7 @@ omit [NeZero n] in
 `W(θ/N)^N ∣ψ⟩`. -/
 theorem sW_top : sW n N θ ca cb ψ N = wIter n ca cb (θ / (N : ℝ)) ψ N := rfl
 
-/-! ## §4. The assertions: the outer loop invariant and the layer endpoints
-
-All are store-indexed pure-state projector families (`Assn.ofStateFam`),
-reading only the slice counter `σ.1`; the outer invariant `J` is the raw
-family `Jfam` masked by the counter bound `i ≤ N` (the house mask pattern —
-the family is total in the counter, the bound is a mask). -/
-
-include hψ in
-/-- The raw invariant family: "the register is in `W(θ/N)^i ∣ψ⟩`", read at
-the raw slice counter. -/
-noncomputable def Jfam : Assn (ℕ × ℕ) (QubitD n) :=
-  Assn.ofStateFam (fun σ => sW n N θ ca cb ψ σ.1)
-    (fun σ => norm_sW n N θ ca cb ψ hψ σ.1)
-
-omit [NeZero n] in
-@[simp] theorem Jfam_op (σ : ℕ × ℕ) :
-    (Jfam n N θ ca cb ψ hψ).op σ
-      = outerLM (sW n N θ ca cb ψ σ.1) (sW n N θ ca cb ψ σ.1) := rfl
-
-include hψ in
-/-- The outer loop invariant: the raw family under the counter-bound mask —
-"`i ≤ N`, and the register is in `W(θ/N)^i ∣ψ⟩`". -/
-noncomputable def J : Assn (ℕ × ℕ) (QubitD n) :=
-  (Jfam n N θ ca cb ψ hψ).mask fun σ => σ.1 ≤ N
-
-omit [NeZero n] in
-/-- Under the counter bound the invariant reads the raw family. -/
-theorem J_op_of_le {σ : ℕ × ℕ} (h : σ.1 ≤ N) :
-    (J n N θ ca cb ψ hψ).op σ
-      = outerLM (sW n N θ ca cb ψ σ.1) (sW n N θ ca cb ψ σ.1) := by
-  simp only [J]
-  rw [Assn.mask_op_of_pos (A := Jfam n N θ ca cb ψ hψ)
-    (φ := fun σ => σ.1 ≤ N) (σ := σ) h, Jfam_op]
-
-include hψ in
-/-- The mid-slice assertion: the whole `X` layer applied (exit of the `Rx`
-chain, entry of the `Rzz` chain). -/
-noncomputable def Amid : Assn (ℕ × ℕ) (QubitD n) :=
-  Assn.ofStateFam (fun σ => chi2 n N θ ca cb ψ σ.1 0)
-    (fun σ => norm_chi2 n N θ ca cb ψ hψ σ.1 0)
-
-include hψ in
-/-- The slice-exit assertion: the next invariant state, pre-increment. -/
-noncomputable def Astep : Assn (ℕ × ℕ) (QubitD n) :=
-  Assn.ofStateFam (fun σ => sW n N θ ca cb ψ (σ.1 + 1))
-    (fun σ => norm_sW n N θ ca cb ψ hψ (σ.1 + 1))
+/-! ## §4. Independent exact endpoints -/
 
 include hψ in
 /-- The precondition "the register is in `∣ψ⟩`". -/
@@ -308,299 +263,6 @@ first-order product formula prepares after `N` slices". -/
 noncomputable def Qpost : Assn (ℕ × ℕ) (QubitD n) :=
   Assn.ofState (wIter n ca cb (θ / (N : ℝ)) ψ N) (norm_wIter n ca cb _ hψ N)
 
-/-- The ranking function of (R-Loop-tot): the number of slices still to do. -/
-def rank (σ : ℕ × ℕ) : ℕ := N - σ.1
-
-/-- The frame predicate carrying the outer guard-and-rank mask through the
-inner counted loops.  It reads only the slice counter `σ.1`, so it is
-invariant under layer-counter writes definitionally. -/
-abbrev slicePin (r₀ : ℕ) (σ : ℕ × ℕ) : Prop := σ.1 < N ∧ rank N σ = r₀
-
-/-! ## §5. The layer chains: one relativised counted-chain call each -/
-
-include hψ in
-/-- The `Rx` layer: **one** `DerivTot.countedStateChain_relSource` call on the layer
-counter, along the store-indexed family `fun k σ => chi1 σ.1 k`; each gate
-pass is one `DerivTot.countedRung_fam` whose datum is `chi1_succ`. -/
-theorem xChainDeriv_mask (φ : ℕ → Prop) :
-    DerivTot
-      ((Jfam n N θ ca cb ψ hψ).mask (fun σ => φ σ.1))
-      (xLayer n N θ ca)
-      ((Amid n N θ ca cb ψ hψ).mask (fun σ => φ σ.1)) :=
-  DerivTot.countedStateChain_relSource (CounterLens.snd ℕ) n
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun k σ => chi1 n N θ ca cb ψ σ.1 k)
-    (fun k σ => norm_chi1 n N θ ca cb ψ hψ σ.1 k)
-    (fun _ _ _ => rfl)
-    (fun σ _ => chi1_zero n N θ ca cb ψ σ.1)
-    (fun σ _ => chi1_top n N θ ca cb ψ σ.1)
-    (DerivTot.countedRung_fam (xReg n) (xGateE n N θ ca)
-      (fun σ => norm_chi1 n N θ ca cb ψ hψ σ.1 σ.2)
-      (fun σ => norm_chi1 n N θ ca cb ψ hψ σ.1 (σ.2 + 1))
-      (fun σ hσ => by
-        have hk : σ.2 < n := hσ.2
-        refine ⟨fun a b _ => Subsingleton.elim a b, ?_⟩
-        show xGate n ca (θ / (N : ℝ)) (cell n σ.2) (chi1 n N θ ca cb ψ σ.1 σ.2)
-            = chi1 n N θ ca cb ψ σ.1 (σ.2 + 1)
-        rw [show cell n σ.2 = ⟨σ.2, hk⟩ from cell_eq_mk n hk]
-        exact chi1_succ n N θ ca cb ψ σ.1 ⟨σ.2, hk⟩))
-    (fun _ => DerivTot.unitary_identity_mask _ _
-      (fun _ _ _ _ _ => Subsingleton.elim _ _))
-
-include hψ in
-/-- The `Rzz` layer: **one** `DerivTot.countedStateChain_relSource` call on the
-(re-initialised) layer counter, along `fun k σ => chi2 σ.1 k`; the exit
-identity is `chi2_top` — `W`-composition, using the `σ.1 < N` the frame
-predicate carries. -/
-theorem zzChainDeriv_mask (φ : ℕ → Prop) :
-    DerivTot
-      ((Amid n N θ ca cb ψ hψ).mask (fun σ => φ σ.1))
-      (zzLayer n N θ cb)
-      ((Astep n N θ ca cb ψ hψ).mask (fun σ => φ σ.1)) :=
-  DerivTot.countedStateChain_relSource (CounterLens.snd ℕ) (n - 1)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun k σ => chi2 n N θ ca cb ψ σ.1 k)
-    (fun k σ => norm_chi2 n N θ ca cb ψ hψ σ.1 k)
-    (fun _ _ _ => rfl)
-    (fun _ _ => rfl)
-    (fun σ _ => chi2_top n N θ ca cb ψ σ.1)
-    (DerivTot.countedRung_fam (zzReg n) (zzGateE n N θ cb)
-      (fun σ => norm_chi2 n N θ ca cb ψ hψ σ.1 σ.2)
-      (fun σ => norm_chi2 n N θ ca cb ψ hψ σ.1 (σ.2 + 1))
-      (fun σ hσ => by
-        have hk : σ.2 < n - 1 := hσ.2
-        have hlt : σ.2 < n - 1 := hk
-        have hne : cell n σ.2 ≠ cell n (σ.2 + 1) := zzCells_ne n hlt
-        refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
-        show regLift (Reg.pair (cell n σ.2) (cell n (σ.2 + 1)) hne)
-            (zzGateE n N θ cb σ) (chi2 n N θ ca cb ψ σ.1 σ.2)
-            = chi2 n N θ ca cb ψ σ.1 (σ.2 + 1)
-        rw [show zzGateE n N θ cb σ
-            = pairGate (D := QubitD n) (cell n σ.2) (cell n (σ.2 + 1)) hne
-                (Rzz (2 * cb ⟨σ.2, hk⟩ * (θ / (N : ℝ)))) from by
-              simp only [zzGateE]
-              rw [dif_pos hlt],
-          zzLift_eq n cb (θ / (N : ℝ)) ⟨σ.2, hk⟩ hne
-            (Fin.ext (cell_val n (by omega)))
-            (Fin.ext (cell_val n (by omega)))]
-        exact chi2_succ n N θ ca cb ψ σ.1 ⟨σ.2, hk⟩))
-    (fun k => DerivTot.unitary_identity_mask _ _ (fun σ hσ =>
-      (Reg.pair _ _ (zzCells_ne n (by
-        have he : σ.2 = k := hσ.2.1
-        have hk : k < n - 1 := hσ.2.2
-        omega))).inj))
-
-include hψ in
-theorem xChainDeriv (r₀ : ℕ) :
-    DerivTot ((Jfam n N θ ca cb ψ hψ).mask (slicePin N r₀))
-      (xLayer n N θ ca) ((Amid n N θ ca cb ψ hψ).mask (slicePin N r₀)) :=
-  xChainDeriv_mask n N θ ca cb ψ hψ (fun i => i < N ∧ N - i = r₀)
-
-include hψ in
-theorem zzChainDeriv (r₀ : ℕ) :
-    DerivTot ((Amid n N θ ca cb ψ hψ).mask (slicePin N r₀))
-      (zzLayer n N θ cb) ((Astep n N θ ca cb ψ hψ).mask (slicePin N r₀)) :=
-  zzChainDeriv_mask n N θ ca cb ψ hψ (fun i => i < N ∧ N - i = r₀)
-
-include hψ in
-/-- One whole slice: the two layer chains glued by (R-Seq) — the mid-slice
-assertion is shared literally. -/
-theorem sliceDeriv (r₀ : ℕ) :
-    DerivTot
-      ((Jfam n N θ ca cb ψ hψ).mask (slicePin N r₀))
-      (slice n N θ ca cb)
-      ((Astep n N θ ca cb ψ hψ).mask (slicePin N r₀)) :=
-  DerivTot.seq (xChainDeriv n N θ ca cb ψ hψ r₀) (zzChainDeriv n N θ ca cb ψ hψ r₀)
-
-/-! ## §6. The outer loop body: the (R-Loop-tot) step obligations -/
-
-omit [NeZero n] in
-include hψ in
-/-- Entering the slice at ranking value `r₀`: the masked invariant entails the
-chain entry under the frame predicate — the guard `i < N` discharges the
-invariant's counter-bound mask. -/
-theorem front_le (r₀ : ℕ) :
-    ((J n N θ ca cb ψ hψ).mand (gd N)).mask (fun σ => rank N σ = r₀)
-      ≤ (Jfam n N θ ca cb ψ hψ).mask (slicePin N r₀) := by
-  intro σ
-  by_cases hm : rank N σ = r₀
-  · by_cases hg : gd N σ = true
-    · have hσ1 : σ.1 < N := by simpa [gd] using hg
-      refine le_of_eq ?_
-      rw [Assn.mask_op_of_pos (A := (J n N θ ca cb ψ hψ).mand (gd N))
-          (φ := fun σ => rank N σ = r₀) (σ := σ) hm,
-        Assn.mand_op_of_true (A := J n N θ ca cb ψ hψ) (b := gd N) (σ := σ) hg,
-        J_op_of_le n N θ ca cb ψ hψ hσ1.le,
-        Assn.mask_op_of_pos (A := Jfam n N θ ca cb ψ hψ)
-          (φ := slicePin N r₀) (σ := σ) ⟨hσ1, hm⟩, Jfam_op]
-    · refine Assn.op_zero_le ?_
-      rw [Assn.mask_op_of_pos (A := (J n N θ ca cb ψ hψ).mand (gd N))
-        (φ := fun σ => rank N σ = r₀) (σ := σ) hm]
-      exact Assn.mand_op_of_false (A := J n N θ ca cb ψ hψ) (b := gd N) (σ := σ)
-        (by simpa using hg)
-  · exact Assn.op_zero_le (Assn.mask_op_of_neg
-      (A := (J n N θ ca cb ψ hψ).mand (gd N))
-      (φ := fun σ => rank N σ = r₀) (σ := σ) hm)
-
-omit [NeZero n] in
-include hψ in
-/-- Leaving the slice at ranking value `r₀`: the chain exit entails the
-(Ax-Ass) precondition of `i := i + 1`, with the rank strictly decreased. -/
-theorem back_le (r₀ : ℕ) :
-    (Astep n N θ ca cb ψ hψ).mask (slicePin N r₀)
-      ≤ ((J n N θ ca cb ψ hψ).mask fun σ => rank N σ < r₀).comp
-          fun σ => (σ.1 + 1, σ.2) := by
-  intro σ
-  by_cases hp : slicePin N r₀ σ
-  · have hlt : rank N (σ.1 + 1, σ.2) < r₀ := by
-      obtain ⟨h1, h2⟩ := hp
-      simp only [rank] at h2 ⊢
-      omega
-    have hle : (σ.1 + 1, σ.2).1 ≤ N := Nat.succ_le_of_lt hp.1
-    refine le_of_eq ?_
-    rw [Assn.mask_op_of_pos (A := Astep n N θ ca cb ψ hψ)
-        (φ := slicePin N r₀) (σ := σ) hp,
-      Assn.comp_op,
-      Assn.mask_op_of_pos (A := J n N θ ca cb ψ hψ)
-        (φ := fun σ => rank N σ < r₀) (σ := (σ.1 + 1, σ.2)) hlt,
-      J_op_of_le n N θ ca cb ψ hψ hle]
-    rfl
-  · exact Assn.op_zero_le (Assn.mask_op_of_neg
-      (A := Astep n N θ ca cb ψ hψ) (φ := slicePin N r₀) (σ := σ) hp)
-
-include hψ in
-/-- The loop body at ranking value `r₀`: the slice (two chained layers) glued
-to `i := i + 1` by (R-Seq), with (R-Conseq) at both ends. -/
-theorem bodyDeriv (r₀ : ℕ) :
-    DerivTot
-      (((J n N θ ca cb ψ hψ).mand (gd N)).mask fun σ => rank N σ = r₀)
-      (body n N θ ca cb)
-      ((J n N θ ca cb ψ hψ).mask fun σ => rank N σ < r₀) :=
-  DerivTot.seq
-    (DerivTot.conseq (front_le n N θ ca cb ψ hψ r₀)
-      (sliceDeriv n N θ ca cb ψ hψ r₀)
-      (back_le n N θ ca cb ψ hψ r₀))
-    (DerivTot.assign (fun σ => (σ.1 + 1, σ.2))
-      ((J n N θ ca cb ψ hψ).mask fun σ => rank N σ < r₀))
-
-/-- The two rotation layers preserve every predicate on the slice counter,
-independently of their quantum-state family. Both inner loops use the source rule. -/
-theorem sliceIdentityDeriv (φ : ℕ → Prop) :
-    DerivTot ((Assn.one : Assn (ℕ × ℕ) (QubitD n)).mask fun σ => φ σ.1)
-      (slice n N θ ca cb) (Assn.one.mask fun σ => φ σ.1) := by
-  apply DerivTot.seq (B := Assn.one.mask fun σ => φ σ.1)
-  · exact DerivTot.countedIdentitySource (CounterLens.snd ℕ) (n := n)
-      (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-      (DerivTot.unitary_identity_mask _ _ (fun _ _ _ _ _ => Subsingleton.elim _ _))
-      (fun _ => DerivTot.unitary_identity_mask _ _
-        (fun _ _ _ _ _ => Subsingleton.elim _ _))
-  · apply DerivTot.countedIdentitySource (CounterLens.snd ℕ) (n := n - 1)
-      (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    · exact DerivTot.unitary_identity_mask _ _ (fun σ hσ =>
-        (Reg.pair _ _ (zzCells_ne n hσ.2)).inj)
-    · intro k
-      exact DerivTot.unitary_identity_mask _ _ (fun σ hσ =>
-        (Reg.pair _ _ (zzCells_ne n (by
-          have he : σ.2 = k := hσ.2.1
-          have hk : k < n - 1 := hσ.2.2
-          omega))).inj)
-
-include hψ in
-/-- The source rule's invariant-preservation premise, with no rank equality
-in the quantum-state derivation. -/
-theorem bodyInvariantDeriv :
-    DerivTot ((J n N θ ca cb ψ hψ).mand (gd N))
-      (body n N θ ca cb) (J n N θ ca cb ψ hψ) := by
-  apply DerivTot.seq _ (DerivTot.assign (fun σ => (σ.1 + 1, σ.2)) _)
-  apply DerivTot.conseq _
-    (DerivTot.seq (xChainDeriv_mask n N θ ca cb ψ hψ (fun i => i < N))
-      (zzChainDeriv_mask n N θ ca cb ψ hψ (fun i => i < N))) _
-  · intro σ
-    by_cases hg : gd N σ = true
-    · have hk : σ.1 < N := by simpa [gd] using hg
-      refine le_of_eq ?_
-      rw [Assn.mand_op_of_true hg, J_op_of_le n N θ ca cb ψ hψ hk.le,
-        Assn.mask_op_of_pos (φ := fun τ => τ.1 < N) (σ := σ) hk, Jfam_op]
-    · exact Assn.op_zero_le (Assn.mand_op_of_false (by simpa using hg))
-  · apply Assn.mask_le_of_imp_le
-    intro σ hσ
-    refine le_of_eq ?_
-    rw [Assn.comp_op, J_op_of_le n N θ ca cb ψ hψ (Nat.succ_le_of_lt hσ)]
-    rfl
-
-/-- Identity-predicate decrease uses the source-derived identity derivation
-of the slice, then the outer-counter assignment. -/
-theorem bodyIdentityRankDeriv (z : ℤ) :
-    DerivTot ((Assn.one : Assn (ℕ × ℕ) (QubitD n)).mask fun σ =>
-        True ∧ gd N σ = true ∧ (rank N σ : ℤ) = z)
-      (body n N θ ca cb)
-      (Assn.one.mask fun σ => (rank N σ : ℤ) < z) := by
-  refine DerivTot.seq
-    (sliceIdentityDeriv n N θ ca cb (fun i =>
-      True ∧ decide (i < N) = true ∧ (↑(N - i) : ℤ) = z)) ?_
-  apply DerivTot.conseq _ (DerivTot.assign (fun σ => (σ.1 + 1, σ.2)) _)
-    (Assn.le_refl' _)
-  apply Assn.mask_le_of_imp_le
-  intro σ hσ
-  have hk : σ.1 < N := of_decide_eq_true hσ.2.1
-  have hr : (↑(N - σ.1) : ℤ) = z := hσ.2.2
-  refine Assn.le_op_of_eq_one ?_
-  rw [Assn.comp_op, Assn.mask_op_of_pos (φ := fun σ => (rank N σ : ℤ) < z) ?_,
-    Assn.one_op]
-  change (↑(N - (σ.1 + 1)) : ℤ) < z
-  omega
-
-/-! ## §7. The loop, the triple, and soundness -/
-
-include hψ in
-/-- **(R-Loop-tot)**: the invariant `J` with ranking function
-`rank σ = N − σ.1`, cast to the integers, with separate invariant
-preservation and identity-predicate decrease. -/
-theorem loopDeriv :
-    DerivTot (J n N θ ca cb ψ hψ)
-      (Prog.while (gd N) (body n N θ ca cb))
-      ((J n N θ ca cb ψ hψ).mandNot (gd N)) := by
-  have hm : (J n N θ ca cb ψ hψ).mask (fun _ => True) = J n N θ ca cb ψ hψ := by
-    ext σ
-    simp
-  have h := DerivTot.whileLoopSource (A := J n N θ ca cb ψ hψ) (φ := fun _ => True)
-    (fun σ => (rank N σ : ℤ)) (fun _ _ => Int.natCast_nonneg _)
-    (by simpa only [hm] using bodyInvariantDeriv n N θ ca cb ψ hψ)
-    (bodyIdentityRankDeriv n N θ ca cb)
-  simpa only [hm] using h
-
-omit [NeZero n] in
-theorem pre_le : Ppre n ψ hψ ≤ (J n N θ ca cb ψ hψ).comp fun σ => (0, σ.2) := by
-  intro σ
-  refine le_of_eq ?_
-  have h0 : (J n N θ ca cb ψ hψ).op (0, σ.2)
-      = outerLM (sW n N θ ca cb ψ 0) (sW n N θ ca cb ψ 0) :=
-    J_op_of_le n N θ ca cb ψ hψ (Nat.zero_le N)
-  show outerLM ψ ψ = (J n N θ ca cb ψ hψ).op (0, σ.2)
-  rw [h0, sW_zero]
-
-omit [NeZero n] in
-/-- At the loop exit the guard fails, so the mask pins the counter to
-exactly `N`: above `N` the masked invariant is `0`, at `N` it is the
-product-formula state. -/
-theorem post_le : (J n N θ ca cb ψ hψ).mandNot (gd N) ≤ Qpost n N θ ca cb ψ hψ := by
-  intro σ
-  by_cases hg : gd N σ = true
-  · exact Assn.op_zero_le
-      (Assn.mandNot_op_of_true (A := J n N θ ca cb ψ hψ) (b := gd N) (σ := σ) hg)
-  · have hσ : N ≤ σ.1 := by simpa [gd] using hg
-    by_cases hle : σ.1 ≤ N
-    · refine le_of_eq ?_
-      rw [Assn.mandNot_op_of_false (A := J n N θ ca cb ψ hψ) (b := gd N) (σ := σ)
-          (by simpa using hg),
-        J_op_of_le n N θ ca cb ψ hψ hle, Qpost, Assn.ofState_op,
-        Nat.le_antisymm hle hσ, sW_top]
-    · refine Assn.op_zero_le ?_
-      rw [Assn.mandNot_op_of_false (A := J n N θ ca cb ψ hψ) (b := gd N) (σ := σ)
-          (by simpa using hg)]
-      simp only [J]
-      exact Assn.mask_op_of_neg hle
-
 /- The slice count is at least `1`: `N = 0` has no intended Trotter
 interpretation — the gates read the slice angle `θ/N`, and Lean's totalized
 division would make the `N = 0` statement well-typed but meaningless as a
@@ -611,31 +273,6 @@ variable [hN : NeZero N]
 -- `hN` is an interpretive requirement of the STATEMENT (it makes `θ/N` a
 -- genuine slice angle); the derivation itself never has to read it, so the
 -- unused-section-variable lint is silenced for this one declaration.
-set_option linter.unusedSectionVars false in
-include hN in
-/-- **The transverse-field Ising product-formula triple**
-`{ ∣ψ⟩⟨ψ∣ } tfimProg { ∣W(θ/N)^N ψ⟩⟨W(θ/N)^N ψ∣ }` is derivable in
-`QHL⁺_tot`: the program implements exactly `N` slices of the first-order
-Trotter product formula `W(θ/N) = e^{-i(θ/N)H_ZZ} e^{-i(θ/N)H_X}`, every loop
-a counted `while` closed by (R-Loop-tot).  Requires `N ≥ 1` (`[NeZero N]`):
-the slice angle is `θ/N`, and `N = 0` has no intended product-formula
-reading.  The Trotter error `W(θ/N)^N − e^{-iθH}` is **not** part of this
-statement. -/
-theorem tfimDeriv :
-    DerivTot (Ppre n ψ hψ) (tfimProg n N θ ca cb) (Qpost n N θ ca cb ψ hψ) :=
-  DerivTot.conseq (pre_le n N θ ca cb ψ hψ)
-    (DerivTot.seq (DerivTot.assign (fun σ => (0, σ.2)) (J n N θ ca cb ψ hψ))
-      (loopDeriv n N θ ca cb ψ hψ))
-    (post_le n N θ ca cb ψ hψ)
-
-/-- **The semantic content**, through soundness (L-4): all the mass of a
-register in `∣ψ⟩` terminates, in `∣W(θ/N)^N ψ⟩` — over every input density
-operator, by the effect semantics of `validTot`.  Requires `N ≥ 1`
-(`[NeZero N]`), as `tfimDeriv` does. -/
-theorem tfimValid :
-    validTot (Ppre n ψ hψ) (tfimProg n N θ ca cb) (Qpost n N θ ca cb ψ hψ) :=
-  (tfimDeriv n N θ ca cb ψ hψ).sound
-
 /-! ## §7b. The closed form: the postcondition as operator exponentials
 
 `Qpost` names the state through the circuit's own layer composite `W(θ/N)^N`.
@@ -687,30 +324,6 @@ theorem post_le_exp : Qpost n N θ ca cb ψ hψ ≤ QpostExp n N θ ca cb ψ hψ
   refine le_of_eq ?_
   rw [Qpost, QpostExp, Assn.ofState_op, Assn.ofState_op, stepPow_eq]
 
-set_option linter.unusedSectionVars false in
-include hN in
-/-- **The closed-form transverse-field Ising product-formula triple**
-`{ ∣ψ⟩⟨ψ∣ } tfimProg { ∣(e^{-i(θ/N)·HZZ} e^{-i(θ/N)·HX})^N ψ⟩⟨…∣ }` is
-derivable in `QHL⁺_tot`: the postcondition is the first-order Trotter product
-formula itself, stated against the independently defined Hamiltonians `HX`,
-`HZZ` and the operator exponential — obtained from `tfimDeriv` by (R-Conseq)
-along the operator equalities `AOp_eq_expOp`/`BOp_eq_expOp`.  Requires
-`N ≥ 1` (`[NeZero N]`), as `tfimDeriv` does.  The Trotter error
-`(e^{-i(θ/N)H_ZZ}e^{-i(θ/N)H_X})^N − e^{-iθH}` is **not** part of this
-statement. -/
-theorem tfimDerivExp :
-    DerivTot (Ppre n ψ hψ) (tfimProg n N θ ca cb) (QpostExp n N θ ca cb ψ hψ) :=
-  DerivTot.conseq (Assn.le_refl' _) (tfimDeriv n N θ ca cb ψ hψ)
-    (post_le_exp n N θ ca cb ψ hψ)
-
-/-- **The semantic content of the closed form**, through soundness (L-4): all
-the mass of a register in `∣ψ⟩` terminates, in the product-formula state
-`(e^{-i(θ/N)·HZZ} e^{-i(θ/N)·HX})^N ∣ψ⟩` — over every input density operator.
-Requires `N ≥ 1` (`[NeZero N]`). -/
-theorem tfimValidExp :
-    validTot (Ppre n ψ hψ) (tfimProg n N θ ca cb) (QpostExp n N θ ca cb ψ hψ) :=
-  (tfimDerivExp n N θ ca cb ψ hψ).sound
-
 /-! ## §8. Approximation of the target Hamiltonian evolution
 
 The error parameter is fixed by the specification. The program and its
@@ -725,56 +338,6 @@ noncomputable def PpreApprox (ε : ℝ) (hε : 0 ≤ ε) : Assn (ℕ × ℕ) (Qu
 /-- The target-evolution predicate with the normalized identity error. -/
 noncomputable def QpostApprox (ε : ℝ) (hε : 0 ≤ ε) : Assn (ℕ × ℕ) (QubitD n) :=
   (Assn.ofState (evolution n ca cb θ ψ) (by rw [norm_evolution]; exact hψ)).approx ε hε
-
-/-- An operator-norm error bound transfers the exact circuit derivation to
-an approximate specification against the full Hamiltonian evolution. -/
-theorem tfimDerivApprox_of_norm (ε : ℝ) (hε : 0 ≤ ε)
-    (herr : ‖((WOp n ca cb (θ / (N : ℝ))) ^ N).toContinuousLinearMap -
-      (evolution n ca cb θ).toContinuousLinearMap‖ ≤ ε) :
-    DerivTot (PpreApprox n ψ hψ ε hε) (tfimProg n N θ ca cb)
-      (QpostApprox n θ ca cb ψ hψ ε hε) := by
-  exact (tfimDeriv n N θ ca cb ψ hψ).approx_state
-    (v := evolution n ca cb θ ψ) (hv := by rw [norm_evolution]; exact hψ) ε hε
-    (norm_wIter_sub_evolution_of_norm_le n ca cb N θ ψ hψ ε herr)
-
-/-- The approximate Trotter triple, with the proved first-order error bound.
-The tolerance is a specification parameter; it is not a premise asserting
-that the circuit is already close to the target. -/
-theorem tfimDerivApprox (ε : ℝ)
-    (herr : trotterErrorBound n ca cb N θ ≤ ε) :
-    DerivTot
-      (PpreApprox n ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr))
-      (tfimProg n N θ ca cb)
-      (QpostApprox n θ ca cb ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr)) :=
-  tfimDerivApprox_of_norm n N θ ca cb ψ hψ ε
-    ((trotterErrorBound_nonneg n ca cb N θ).trans herr)
-    ((norm_product_sub_evolution_le n ca cb N θ).trans herr)
-
-/-- Approximate correctness for every input density operator, through soundness. -/
-theorem tfimValidApprox (ε : ℝ)
-    (herr : trotterErrorBound n ca cb N θ ≤ ε) :
-    validTot
-      (PpreApprox n ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr))
-      (tfimProg n N θ ca cb)
-      (QpostApprox n θ ca cb ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr)) :=
-  (tfimDerivApprox n N θ ca cb ψ hψ ε herr).sound
-
-/-- A coefficient-only sufficient condition for the approximate Trotter triple. -/
-theorem tfimDerivApprox_of_coefficients (ε : ℝ) (hε : 0 ≤ ε)
-    (herr : θ ^ 2 / (N : ℝ) *
-      ∑ j : Fin (n - 1), |cb j| * (|ca (loCell n j)| + |ca (hiCell n j)|) ≤ ε) :
-    DerivTot (PpreApprox n ψ hψ ε hε) (tfimProg n N θ ca cb)
-      (QpostApprox n θ ca cb ψ hψ ε hε) :=
-  tfimDerivApprox n N θ ca cb ψ hψ ε
-    ((trotterErrorBound_le_coefficients n ca cb N θ).trans herr)
-
-/-- The coefficient-based guarantee for all input density operators. -/
-theorem tfimValidApprox_of_coefficients (ε : ℝ) (hε : 0 ≤ ε)
-    (herr : θ ^ 2 / (N : ℝ) *
-      ∑ j : Fin (n - 1), |cb j| * (|ca (loCell n j)| + |ca (hiCell n j)|) ≤ ε) :
-    validTot (PpreApprox n ψ hψ ε hε) (tfimProg n N θ ca cb)
-      (QpostApprox n θ ca cb ψ hψ ε hε) :=
-  (tfimDerivApprox_of_coefficients n N θ ca cb ψ hψ ε hε herr).sound
 
 /-! ## §9. Non-vacuity -/
 
@@ -814,10 +377,6 @@ end
 
 end Qhl.TrotterTFIM
 
-#print axioms Qhl.TrotterTFIM.tfimDeriv
-#print axioms Qhl.TrotterTFIM.tfimValid
-#print axioms Qhl.TrotterTFIM.tfimDerivExp
-#print axioms Qhl.TrotterTFIM.tfimValidExp
 #print axioms Qhl.TrotterTFIM.tfimPre_expect_one
 #print axioms Qhl.AOp_pmState
 #print axioms Qhl.BOp_deltav
@@ -825,12 +384,8 @@ end Qhl.TrotterTFIM
 #print axioms Qhl.BOp_eq_expOp
 #print axioms Qhl.expOp_eigenvector
 
-#print axioms Qhl.TrotterTFIM.tfimDerivApprox
-#print axioms Qhl.TrotterTFIM.tfimValidApprox
 #print axioms Qhl.TrotterTFIM.tfimApproxPre_expect
 
-#print axioms Qhl.TrotterTFIM.tfimDerivApprox_of_coefficients
-#print axioms Qhl.TrotterTFIM.tfimValidApprox_of_coefficients
 
 /-! # Literal-parameter TFIM through source derivations -/
 namespace Qhl.TrotterTFIMSource
@@ -851,97 +406,111 @@ include hψ in
 theorem norm_zzState (k : ℕ) (σ : ℕ × ℕ) : ‖zzState n N θ ca cb ψ k σ‖ = 1 :=
   norm_chi2 n N θ ca cb ψ hψ σ.1 k
 theorem sliceIdentitySource (φ : ℕ → Prop) :
-    SourceDerivTot (SourceAssertion.identity (D := QubitD n) (fun σ => φ σ.1))
-      (slice n N θ ca cb) (SourceAssertion.identity (D := QubitD n) (fun σ => φ σ.1)) := by
-  apply SourceDerivTot.seq (B := SourceAssertion.identity (D := QubitD n) (fun σ => φ σ.1))
-  · exact SourceDerivTot.countedIdentity (CounterLens.snd ℕ) (fun _ => n) (fun σ => φ σ.1)
+    TotDerivable (CQAssertion.identity (D := QubitD n) (fun σ => φ σ.1))
+      (slice n N θ ca cb) (CQAssertion.identity (D := QubitD n) (fun σ => φ σ.1)) := by
+  apply TotDerivable.seq (B := CQAssertion.identity (D := QubitD n) (fun σ => φ σ.1))
+  · exact TotDerivable.countedIdentity (CounterLens.snd ℕ) (fun _ => n) (fun σ => φ σ.1)
       (fun _ _ => Iff.rfl) (fun _ _ => rfl) _
-      (SourceDerivTot.unitary_identity _ _ _ (fun _ _ _ _ _ => Subsingleton.elim _ _))
-      (fun _ => SourceDerivTot.unitary_identity _ _ _ (fun _ _ _ _ _ => Subsingleton.elim _ _))
-  · apply SourceDerivTot.countedIdentity (CounterLens.snd ℕ) (fun _ => n - 1) (fun σ => φ σ.1)
+      (TotDerivable.unitary_identity _ _ _ (fun _ _ _ _ _ => Subsingleton.elim _ _))
+      (by trivial)
+  · apply TotDerivable.countedIdentity (CounterLens.snd ℕ) (fun _ => n - 1) (fun σ => φ σ.1)
       (fun _ _ => Iff.rfl) (fun _ _ => rfl) _
-    · exact SourceDerivTot.unitary_identity _ _ _ (fun σ hσ =>
+    · exact TotDerivable.unitary_identity _ _ _ (fun σ hσ =>
         (Reg.pair _ _ (zzCells_ne n hσ.2)).inj)
-    · intro k
-      exact SourceDerivTot.unitary_identity _ _ _ (fun σ hσ => (Reg.pair _ _ (zzCells_ne n
-        hσ.2.1)).inj)
+    · trivial
 
-theorem xChainScaledSource (φ : ℕ → Prop)
-    (a : ℝ) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) :
-    SourceDerivTot (SourceAssertion.ofAssn ((Jfam n N θ ca cb ψ hψ).scaledBy (fun _ => a)
-        (fun _ => ha0) (fun _ => ha1)) (fun σ => φ σ.1))
-      (xLayer n N θ ca) (SourceAssertion.ofAssn
-        ((Amid n N θ ca cb ψ hψ).scaledBy (fun _ => a)
-          (fun _ => ha0) (fun _ => ha1)) (fun σ => φ σ.1)) :=
-  SourceDerivTot.countedStateChain_scaled (CounterLens.snd ℕ) (fun _ => n) (fun σ => φ σ.1)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun _ => a) (fun _ => ha0) (fun _ => ha1) (fun _ _ => rfl)
+open Syntax
+include hψ
+
+theorem xFormulaDeriv (φ : ClassicalFormula (ℕ × ℕ) (QubitD n))
+    (hφ : ∀ s k, φ.eval ((CounterLens.snd ℕ).set s k) ↔ φ.eval s) :
+    TotDerivable (stateAssertion n (xState n N θ ca cb ψ 0) φ).toSource (xLayer n N θ ca)
+      (stateAssertion n (xState n N θ ca cb ψ (n)) φ).toSource := by
+  apply stateLoop n (CounterLens.snd ℕ) (fun _ => n) φ hφ (fun _ _ => rfl)
     (xState n N θ ca cb ψ) (norm_xState n N θ ca cb ψ hψ) (fun _ _ _ => rfl)
-    (fun σ _ => chi1_zero n N θ ca cb ψ σ.1)
-    (fun σ _ => chi1_top n N θ ca cb ψ σ.1)
-    (SourceDerivTot.countedRung_fam_scaled (TrotterTFIM.xReg n) (xGateE n N θ ca)
-      (fun _ => a) (fun _ => ha0) (fun _ => ha1)
-      (fun σ => norm_xState n N θ ca cb ψ hψ σ.2 σ)
-      (fun σ => norm_xState n N θ ca cb ψ hψ (σ.2 + 1) σ)
-      (fun σ hσ => by
-        have hk : σ.2 < n := hσ.2
-        refine ⟨fun a b _ => Subsingleton.elim a b, ?_⟩
-        change Qhl.xGate n ca (θ / (N : ℝ)) (cell n σ.2)
-            (chi1 n N θ ca cb ψ σ.1 σ.2) = _
-        rw [show cell n σ.2 = ⟨σ.2, hk⟩ from cell_eq_mk n hk]
-        exact chi1_succ n N θ ca cb ψ σ.1 ⟨σ.2, hk⟩))
-    (fun _ => SourceDerivTot.unitary_identity _ _ _
-      (fun _ _ _ _ _ => Subsingleton.elim _ _))
+    (.unitary _ (TrotterTFIM.xReg n) (xGateE n N θ ca))
+  · refine stateUnitary n (TrotterTFIM.xReg n) (xGateE n N θ ca) _ _
+      (.and φ (ClassicalFormula.counterBelow (CounterLens.snd ℕ) (fun _ => n))) ?_
+    intro σ hσ
+    have hk : σ.2 < n := hσ.2
+    refine ⟨fun a b _ => Subsingleton.elim a b, ?_⟩
+    change Qhl.xGate n ca (θ / (N : ℝ)) (cell n σ.2)
+        (chi1 n N θ ca cb ψ σ.1 σ.2) = _
+    rw [show cell n σ.2 = ⟨σ.2, hk⟩ from cell_eq_mk n hk]
+    exact chi1_succ n N θ ca cb ψ σ.1 ⟨σ.2, hk⟩
+  · trivial
 
-theorem zzChainScaledSource (φ : ℕ → Prop)
-    (a : ℝ) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) :
-    SourceDerivTot (SourceAssertion.ofAssn ((Amid n N θ ca cb ψ hψ).scaledBy (fun _ => a)
-        (fun _ => ha0) (fun _ => ha1)) (fun σ => φ σ.1))
-      (zzLayer n N θ cb) (SourceAssertion.ofAssn ((Astep n N θ ca cb ψ hψ).scaledBy (fun _ => a)
-        (fun _ => ha0) (fun _ => ha1)) (fun σ => φ σ.1)) :=
-  SourceDerivTot.countedStateChain_scaled (CounterLens.snd ℕ) (fun _ => n - 1) (fun σ => φ σ.1)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun _ => a) (fun _ => ha0) (fun _ => ha1) (fun _ _ => rfl)
+theorem zzFormulaDeriv (φ : ClassicalFormula (ℕ × ℕ) (QubitD n))
+    (hφ : ∀ s k, φ.eval ((CounterLens.snd ℕ).set s k) ↔ φ.eval s) :
+    TotDerivable (stateAssertion n (zzState n N θ ca cb ψ 0) φ).toSource (zzLayer n N θ cb)
+      (stateAssertion n (zzState n N θ ca cb ψ (n-1)) φ).toSource := by
+  apply stateLoop n (CounterLens.snd ℕ) (fun _ => n-1) φ hφ (fun _ _ => rfl)
     (zzState n N θ ca cb ψ) (norm_zzState n N θ ca cb ψ hψ) (fun _ _ _ => rfl)
-    (fun _ _ => rfl)
-    (fun σ _ => chi2_top n N θ ca cb ψ σ.1)
-    (SourceDerivTot.countedRung_fam_scaled (TrotterTFIM.zzReg n) (zzGateE n N θ cb)
-      (fun _ => a) (fun _ => ha0) (fun _ => ha1)
-      (fun σ => norm_zzState n N θ ca cb ψ hψ σ.2 σ)
-      (fun σ => norm_zzState n N θ ca cb ψ hψ (σ.2 + 1) σ)
-      (fun σ hσ => by
-        have hk : σ.2 < n - 1 := hσ.2
-        have hne := zzCells_ne n hk
-        refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
-        change regLift (Reg.pair (cell n σ.2) (cell n (σ.2 + 1)) hne)
-            (TrotterTFIM.zzGateE n N θ cb σ)
-            (chi2 n N θ ca cb ψ σ.1 σ.2) = _
-        rw [show TrotterTFIM.zzGateE n N θ cb σ =
-            pairGate (D := QubitD n) (cell n σ.2) (cell n (σ.2 + 1)) hne
-              (Rzz (2 * cb ⟨σ.2, hk⟩ * (θ / (N : ℝ)))) from by
-                simp only [TrotterTFIM.zzGateE, dif_pos hk],
-          zzLift_eq n cb (θ / (N : ℝ)) ⟨σ.2, hk⟩ hne
-            (Fin.ext (cell_val n (by omega))) (Fin.ext (cell_val n (by omega)))]
-        exact chi2_succ n N θ ca cb ψ σ.1 ⟨σ.2, hk⟩))
-    (fun _ => SourceDerivTot.unitary_identity _ _ _ (fun σ hσ =>
-      (Reg.pair _ _ (zzCells_ne n hσ.2.1)).inj))
+    (.unitary _ (TrotterTFIM.zzReg n) (zzGateE n N θ cb))
+  · refine stateUnitary n (TrotterTFIM.zzReg n) (zzGateE n N θ cb) _ _
+      (.and φ (ClassicalFormula.counterBelow (CounterLens.snd ℕ) (fun _ => n-1))) ?_
+    intro σ hσ
+    have hk : σ.2 < n - 1 := hσ.2
+    have hne := zzCells_ne n hk
+    refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
+    change regLift (Reg.pair (cell n σ.2) (cell n (σ.2 + 1)) hne)
+        (TrotterTFIM.zzGateE n N θ cb σ)
+        (chi2 n N θ ca cb ψ σ.1 σ.2) = _
+    rw [show TrotterTFIM.zzGateE n N θ cb σ =
+        pairGate (D := QubitD n) (cell n σ.2) (cell n (σ.2 + 1)) hne
+          (Rzz (2 * cb ⟨σ.2, hk⟩ * (θ / (N : ℝ)))) from by
+            simp only [TrotterTFIM.zzGateE, dif_pos hk],
+      zzLift_eq n cb (θ / (N : ℝ)) ⟨σ.2, hk⟩ hne
+        (Fin.ext (cell_val n (by omega))) (Fin.ext (cell_val n (by omega)))]
+    exact chi2_succ n N θ ca cb ψ σ.1 ⟨σ.2, hk⟩
+  · trivial
+
+theorem sliceFormulaDeriv (φ : ClassicalFormula (ℕ × ℕ) (QubitD n))
+    (hφ : ∀ s k, φ.eval ((CounterLens.snd ℕ).set s k) ↔ φ.eval s) :
+    TotDerivable (stateAssertion n (fun s => state n N θ ca cb ψ s.1 s) φ).toSource
+      (slice n N θ ca cb)
+      (stateAssertion n (fun s => state n N θ ca cb ψ (s.1+1) s) φ).toSource := by
+  refine .seq (.conseqDomain ?_ (xFormulaDeriv n N θ ca cb ψ hψ φ hφ) ?_)
+    (.conseqDomain (CQAssertion.domainEntails_refl _) (zzFormulaDeriv n N θ ca cb ψ hψ φ hφ) ?_)
+  · exact stateConsequence n _ _ _ _ (fun _ h => h)
+      (fun s _ => (chi1_zero n N θ ca cb ψ s.1).symm)
+  · exact stateConsequence n _ _ _ _ (fun _ h => h)
+      (fun s _ => chi1_top n N θ ca cb ψ s.1)
+  · exact stateConsequence n _ _ _ _ (fun _ h => h) (fun s _ => chi2_top n N θ ca cb ψ s.1)
+
+theorem exactFormulaDeriv (φ : ClassicalFormula (ℕ × ℕ) (QubitD n))
+    (hφo : ∀ s k, φ.eval ((CounterLens.fst ℕ).set s k) ↔ φ.eval s)
+    (hφi : ∀ s k, φ.eval ((CounterLens.snd ℕ).set s k) ↔ φ.eval s) :
+    TotDerivable (stateAssertion n (state n N θ ca cb ψ 0) φ).toSource (tfimProg n N θ ca cb)
+      (stateAssertion n (fun s => state n N θ ca cb ψ ((fun _ => N) s) s) φ).toSource := by
+  apply stateLoop n (CounterLens.fst ℕ) (fun _ => N) φ hφo (fun _ _ => rfl)
+    (state n N θ ca cb ψ) (norm_state n N θ ca cb ψ hψ) (fun _ _ _ => rfl) (slice n N θ ca cb)
+  · exact sliceFormulaDeriv n N θ ca cb ψ hψ
+      (.and φ (ClassicalFormula.counterBelow (CounterLens.fst ℕ) (fun _ => N))) (fun s k => by
+        change (φ.eval ((CounterLens.snd ℕ).set s k) ∧ _) ↔ (φ.eval s ∧ _)
+        rw [hφi]; rfl)
+  · simp [slice, xLayer, zzLayer, countedProg, Prog.PreservesParameters,
+      CounterLens.fst, CounterLens.snd]
+
+theorem exactSourceDeriv (φ : Prop) :
+    TotDerivable (CQAssertion.ofAssn (Ppre n ψ hψ) (fun _ => φ)) (tfimProg n N θ ca cb)
+      (CQAssertion.ofAssn (Qpost n N θ ca cb ψ hψ) (fun _ => φ)) := by
+  have h := exactFormulaDeriv n N θ ca cb ψ hψ (.relation "condition" (fun _ : Unit => φ) (.literal ()))
+    (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl)
+  rw [stateAssertion_source _ _ (norm_state n N θ ca cb ψ hψ 0),
+    stateAssertion_source _ _ (fun s : ℕ × ℕ => norm_state n N θ ca cb ψ hψ ((fun _ => N) s) s)] at h
+  simpa only [Ppre, Qpost, state, sW_zero, sW_top,
+    Assn.ofState, Assn.ofStateFam, ClassicalFormula.eval, ClassicalTerm.eval] using h
 
 theorem scaledSourceDeriv (φ : Prop)
     (a : ℝ) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) :
-    SourceDerivTot (SourceAssertion.ofAssn ((Ppre n ψ hψ).scaledBy (fun _ => a)
+    TotDerivable (CQAssertion.ofAssn ((Ppre n ψ hψ).scaledBy (fun _ => a)
         (fun _ => ha0) (fun _ => ha1)) (fun _ => φ)) (tfimProg n N θ ca cb)
-      (SourceAssertion.ofAssn ((Qpost n N θ ca cb ψ hψ).scaledBy (fun _ => a) (fun _ => ha0)
-        (fun _ => ha1)) (fun _ => φ)) :=
-  SourceDerivTot.countedStateChain_scaled (CounterLens.fst ℕ) (fun _ => N) (fun _ => φ)
-    (hv₀ := fun _ => hψ) (hv₁ := norm_state n N θ ca cb ψ hψ N)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun _ => a) (fun _ => ha0) (fun _ => ha1) (fun _ _ => rfl)
-    (state n N θ ca cb ψ) (norm_state n N θ ca cb ψ hψ) (fun _ _ _ => rfl)
-    (fun _ _ => sW_zero n N θ ca cb ψ)
-    (fun _ _ => rfl)
-    ((xChainScaledSource n N θ ca cb ψ hψ (fun i => φ ∧ i < N) a ha0 ha1).seq
-      (zzChainScaledSource n N θ ca cb ψ hψ (fun i => φ ∧ i < N) a ha0 ha1))
-    (fun z => sliceIdentitySource n N θ ca cb (fun i => φ ∧ i < N ∧ (↑(N - i) : Int) = z))
+      (CQAssertion.ofAssn ((Qpost n N θ ca cb ψ hψ).scaledBy (fun _ => a) (fun _ => ha0)
+        (fun _ => ha1)) (fun _ => φ)) := by
+  apply (exactSourceDeriv n N θ ca cb ψ hψ φ).scaledBy
+    (fun _ => a) (fun _ => ha0) (fun _ => ha1)
+  simp [tfimProg, body, slice, xLayer, zzLayer, countedProg, Prog.PreservesParameters]
 
 
 
@@ -951,28 +520,23 @@ set_option linter.unusedSectionVars false in
 include hN in
 /-- The exact original TFIM program and pure-state endpoints through source rules. -/
 theorem tfimSourceDeriv :
-    SourceDerivTot (SourceAssertion.ofAssn (Ppre n ψ hψ) (fun _ => True))
+    TotDerivable (CQAssertion.ofAssn (Ppre n ψ hψ) (fun _ => True))
       (tfimProg n N θ ca cb)
-      (SourceAssertion.ofAssn (Qpost n N θ ca cb ψ hψ) (fun _ => True)) := by
-  have h := scaledSourceDeriv n N θ ca cb ψ hψ True 1 (by norm_num) (by norm_num)
-  have hs (A : Assn (ℕ × ℕ) (QubitD n)) :
-      A.scaledBy (fun _ => 1) (fun _ => by norm_num) (fun _ => by norm_num) = A := by
-    ext σ
-    simp [Assn.scaledBy_op]
-  simpa only [hs] using h
+      (CQAssertion.ofAssn (Qpost n N θ ca cb ψ hψ) (fun _ => True)) := by
+  exact exactSourceDeriv n N θ ca cb ψ hψ True
 
 /-- Original exact semantic target, from source soundness. -/
 theorem tfimSourceValid : validTot (Ppre n ψ hψ) (tfimProg n N θ ca cb)
     (Qpost n N θ ca cb ψ hψ) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using (tfimSourceDeriv n N θ ca cb ψ hψ).sound
+  simpa only [CQAssertion.toAssn_ofAssn_true] using (tfimSourceDeriv n N θ ca cb ψ hψ).sound
 
 /-- The equivalent exponential endpoint follows by source consequence. -/
 theorem tfimSourceDerivExp :
-    SourceDerivTot (SourceAssertion.ofAssn (Ppre n ψ hψ) (fun _ => True))
+    TotDerivable (CQAssertion.ofAssn (Ppre n ψ hψ) (fun _ => True))
       (tfimProg n N θ ca cb)
-      (SourceAssertion.ofAssn (QpostExp n N θ ca cb ψ hψ) (fun _ => True)) :=
-  .conseq (SourceAssertion.entails_refl _) (tfimSourceDeriv n N θ ca cb ψ hψ)
-    (SourceAssertion.entails_ofAssn _ _ _ _ (fun _ h => h)
+      (CQAssertion.ofAssn (QpostExp n N θ ca cb ψ hψ) (fun _ => True)) :=
+  .conseq (CQAssertion.entails_refl _) (tfimSourceDeriv n N θ ca cb ψ hψ)
+    (CQAssertion.entails_ofAssn _ _ _ _ (fun _ h => h)
       (fun σ _ => post_le_exp n N θ ca cb ψ hψ σ))
 
 set_option linter.unusedSectionVars false in
@@ -981,13 +545,13 @@ include hN in
 theorem tfimSourceDerivApprox_of_norm (ε : ℝ) (hε : 0 ≤ ε)
     (herr : ‖((WOp n ca cb (θ / (N : ℝ))) ^ N).toContinuousLinearMap -
       (evolution n ca cb θ).toContinuousLinearMap‖ ≤ ε) :
-    SourceDerivTot (SourceAssertion.ofAssn (PpreApprox n ψ hψ ε hε) (fun _ => True))
+    TotDerivable (CQAssertion.ofAssn (PpreApprox n ψ hψ ε hε) (fun _ => True))
       (tfimProg n N θ ca cb)
-      (SourceAssertion.ofAssn (QpostApprox n θ ca cb ψ hψ ε hε) (fun _ => True)) := by
-  refine .conseq (SourceAssertion.entails_refl _)
+      (CQAssertion.ofAssn (QpostApprox n θ ca cb ψ hψ ε hε) (fun _ => True)) := by
+  refine .conseq (CQAssertion.entails_refl _)
     (scaledSourceDeriv n N θ ca cb ψ hψ True (1 + ε)⁻¹
       (approxCoeff_nonneg hε) (approxCoeff_le_one hε)) ?_
-  apply SourceAssertion.entails_ofAssn
+  apply CQAssertion.entails_ofAssn
   · intro _ h; exact h
   · intro σ _
     rw [Assn.scaledBy_op, QpostApprox, Assn.approx_op_eq]
@@ -999,7 +563,7 @@ theorem tfimSourceDerivApprox_of_norm (ε : ℝ) (hε : 0 ≤ ε)
 /-- Exponential semantic endpoint through source soundness. -/
 theorem tfimSourceValidExp : validTot (Ppre n ψ hψ) (tfimProg n N θ ca cb)
     (QpostExp n N θ ca cb ψ hψ) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using
+  simpa only [CQAssertion.toAssn_ofAssn_true] using
     (tfimSourceDerivExp n N θ ca cb ψ hψ).sound
 
 /-- The norm-bound semantic specification, through source soundness. -/
@@ -1008,16 +572,16 @@ theorem tfimSourceValidApprox_of_norm (ε : ℝ) (hε : 0 ≤ ε)
       (evolution n ca cb θ).toContinuousLinearMap‖ ≤ ε) :
     validTot (PpreApprox n ψ hψ ε hε) (tfimProg n N θ ca cb)
       (QpostApprox n θ ca cb ψ hψ ε hε) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using
+  simpa only [CQAssertion.toAssn_ofAssn_true] using
     (tfimSourceDerivApprox_of_norm n N θ ca cb ψ hψ ε hε herr).sound
 
 /-- Source approximate correctness with the proved Trotter error bound. -/
 theorem tfimSourceDerivApprox (ε : ℝ) (herr : trotterErrorBound n ca cb N θ ≤ ε) :
-    SourceDerivTot
-      (SourceAssertion.ofAssn
+    TotDerivable
+      (CQAssertion.ofAssn
         (PpreApprox n ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr))
         (fun _ => True)) (tfimProg n N θ ca cb)
-      (SourceAssertion.ofAssn
+      (CQAssertion.ofAssn
         (QpostApprox n θ ca cb ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr))
         (fun _ => True)) :=
   tfimSourceDerivApprox_of_norm n N θ ca cb ψ hψ ε
@@ -1030,17 +594,17 @@ theorem tfimSourceValidApprox (ε : ℝ) (herr : trotterErrorBound n ca cb N θ 
       (PpreApprox n ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr))
       (tfimProg n N θ ca cb)
       (QpostApprox n θ ca cb ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr)) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using
+  simpa only [CQAssertion.toAssn_ofAssn_true] using
     (tfimSourceDerivApprox n N θ ca cb ψ hψ ε herr).sound
 
 /-- Coefficient-only sufficient error bound, preserving the original endpoints. -/
 theorem tfimSourceDerivApprox_of_coefficients (ε : ℝ) (hε : 0 ≤ ε)
     (herr : θ ^ 2 / (N : ℝ) *
       ∑ j : Fin (n - 1), |cb j| * (|ca (loCell n j)| + |ca (hiCell n j)|) ≤ ε) :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (PpreApprox n ψ hψ ε hε) (fun _ => True))
+    TotDerivable
+      (CQAssertion.ofAssn (PpreApprox n ψ hψ ε hε) (fun _ => True))
       (tfimProg n N θ ca cb)
-      (SourceAssertion.ofAssn (QpostApprox n θ ca cb ψ hψ ε hε) (fun _ => True)) :=
+      (CQAssertion.ofAssn (QpostApprox n θ ca cb ψ hψ ε hε) (fun _ => True)) :=
   tfimSourceDerivApprox n N θ ca cb ψ hψ ε
     ((trotterErrorBound_le_coefficients n ca cb N θ).trans herr)
 
@@ -1050,7 +614,7 @@ theorem tfimSourceValidApprox_of_coefficients (ε : ℝ) (hε : 0 ≤ ε)
       ∑ j : Fin (n - 1), |cb j| * (|ca (loCell n j)| + |ca (hiCell n j)|) ≤ ε) :
     validTot (PpreApprox n ψ hψ ε hε) (tfimProg n N θ ca cb)
       (QpostApprox n θ ca cb ψ hψ ε hε) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using
+  simpa only [CQAssertion.toAssn_ofAssn_true] using
     (tfimSourceDerivApprox_of_coefficients n N θ ca cb ψ hψ ε hε herr).sound
 
 end Qhl.TrotterTFIMSource
@@ -1066,3 +630,35 @@ end Qhl.TrotterTFIMSource
 #print axioms Qhl.TrotterTFIMSource.tfimSourceValidApprox_of_norm
 #print axioms Qhl.TrotterTFIMSource.tfimSourceDerivApprox_of_coefficients
 #print axioms Qhl.TrotterTFIMSource.tfimSourceValidApprox_of_coefficients
+
+namespace Qhl.TrotterTFIM
+open Qhl Finset
+open scoped ComplexInnerProductSpace ComplexOrder NNReal ENNReal
+variable (n N : ℕ) [NeZero n] (θ : ℝ) (ca : Fin n → ℝ) (cb : Fin (n - 1) → ℝ)
+variable (ψ : HS (QubitD n) (univ : Finset (QubitL n))) (hψ : ‖ψ‖ = 1)
+variable [hN : NeZero N]
+
+theorem tfimValid :
+    validTot (Ppre n ψ hψ) (tfimProg n N θ ca cb) (Qpost n N θ ca cb ψ hψ) :=
+  TrotterTFIMSource.tfimSourceValid n N θ ca cb ψ hψ
+
+theorem tfimValidExp :
+    validTot (Ppre n ψ hψ) (tfimProg n N θ ca cb) (QpostExp n N θ ca cb ψ hψ) :=
+  TrotterTFIMSource.tfimSourceValidExp n N θ ca cb ψ hψ
+
+theorem tfimValidApprox (ε : ℝ)
+    (herr : trotterErrorBound n ca cb N θ ≤ ε) :
+    validTot
+      (PpreApprox n ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr))
+      (tfimProg n N θ ca cb)
+      (QpostApprox n θ ca cb ψ hψ ε ((trotterErrorBound_nonneg n ca cb N θ).trans herr)) :=
+  TrotterTFIMSource.tfimSourceValidApprox n N θ ca cb ψ hψ ε herr
+
+theorem tfimValidApprox_of_coefficients (ε : ℝ) (hε : 0 ≤ ε)
+    (herr : θ ^ 2 / (N : ℝ) *
+      ∑ j : Fin (n - 1), |cb j| * (|ca (loCell n j)| + |ca (hiCell n j)|) ≤ ε) :
+    validTot (PpreApprox n ψ hψ ε hε) (tfimProg n N θ ca cb)
+      (QpostApprox n θ ca cb ψ hψ ε hε) :=
+  TrotterTFIMSource.tfimSourceValidApprox_of_coefficients n N θ ca cb ψ hψ ε hε herr
+
+end Qhl.TrotterTFIM

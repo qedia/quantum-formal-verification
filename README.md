@@ -1,89 +1,87 @@
-# Qedia: Quantum Program Verification in Lean
+# QEDIA: anonymous proof-script supplement
 
-A Lean 4 library for quantum mathematics, QHL+, and verified quantum programs.
-This repository contains the formal development accompanying our paper.
+This snapshot contains the QHL+ formalization and the eleven verified examples
+in the paper. `Qhl.lean` imports the selected paper library and examples.
+It does not include the separate VCG/SMT project, unrelated examples, manuscript
+revision history, agent conversations, credentials, or build products.
 
-## Build
+## Build and check
 
-Install [elan](https://github.com/leanprover/elan) and Git, then run:
+Install Lean's `elan` toolchain manager and Python 3.10 or later. The toolchain
+is pinned by `lean-toolchain`; all external source revisions are pinned by
+`lake-manifest.json`. From this directory run:
 
 ```sh
 lake exe cache get
-lake build
+lake build Qhl
+lake env lean -j1 scripts/qedia_source_audit.lean
+lake env lean -j1 scripts/accum2_subnormalized_audit.lean
+lake env lean -j1 scripts/qedia_syntax_migration_audit.lean
+python3 scripts/qedia_metrics.py --self-check
+python3 scripts/qedia_metrics.py --files
 ```
 
-Lean **4.33.0-rc1** and the matching Mathlib revision are pinned in
-`lean-toolchain` and `lake-manifest.json`. The default build checks the library,
-examples, and tests. Dependencies are downloaded by Lake.
+The initial dependency setup requires network access to public Lean/mathlib
+packages. No AI account, external solver, private repository or private file is
+needed to check the supplied proofs. `cache get` retrieves dependency artifacts;
+`lake build Qhl` checks/builds the selected local import graph. Lean sources and
+proofs are included, so cached artifacts are not required for local modules.
+The archive contains no `.lake` directory. This supplement checks the supplied
+proofs; it does not replay historical agent interactions or measure agent-design
+performance.
 
-## Imports
+The source audit checks definedness and the Frame interface. The accumulation
+audit checks subnormalized Accum2 and its Frame consequence. The syntax audit
+checks all eleven examples' source-rule dependencies and original endpoints,
+including definedness controls. It rejects unexpected axioms and verifies that
+the exported endpoints use the formula-level proofs. The permitted logical
+axioms are `propext`, `Classical.choice`, and `Quot.sound`.
 
-```lean
-import Qhl.Quantum   -- Quantum mathematics, gates, and arrays
-import Qhl.QHLPlus   -- Program semantics, proof systems, and soundness
-import Qhl           -- Complete library, including shared register lemmas
-import Qhl.Examples  -- Library and verified examples
-```
+## Paper-to-source map
 
-Choose the import needed for your development, or import an individual module.
-Library imports do not load examples or tests. `Qhl.Quantum` does not load
-program semantics or proof systems. Regression and integration tests have a
-separate entry point, `Qhl.Tests`.
-
-| Directory | Contents |
+| Paper component | Source entry |
 | --- | --- |
-| `Qhl/Foundations`, `Qhl/HSpace`, `Qhl/Dirac`, `Qhl/SuperOp` | Quantum states, operators, Dirac notation, and superoperators |
-| `Qhl/Gate`, `Qhl/Register` | Gates, quantum arrays, and shared register lemmas |
-| `Qhl/Program`, `Qhl/History` | Quantum programs with classical state and their semantics |
-| `Qhl/Logic/Source` | `SourceAssertion`, `SourceDerivPar`, `SourceDerivTot`, and soundness |
-| `Qhl/Logic` | Reusable proof lemmas and the retained earlier proof systems |
-| `Qhl/Examples` | Verified programs and their specifications |
-| `Qhl/Tactic` | Supporting tactics |
+| L0: mathematics and quantum mechanics | `Qhl/Foundations`, `Qhl/HSpace`, `Qhl/Register`, `Qhl/Gate`, `Qhl/Dirac`, `Qhl/SuperOp` |
+| L1: program syntax and semantics | `Qhl/Program/Syntax.lean`, `Qhl/Program/Step.lean`, `Qhl/History` |
+| L2: assertions and proof rules | `Qhl/Syntax`, `Qhl/Logic/Source` |
+| Soundness | `Qhl/Logic/Source/RulesSoundness.lean`: `Qhl.ParDerivable.sound`, `Qhl.TotDerivable.sound` |
 
-## Examples
+The example files below are under `Qhl/Examples/`. Helper modules are included
+only when required by these entries, the selected library, or the regression
+checks. The checked declarations retain all their hypotheses; see their full
+Lean types for the admitted input and parameter domains.
 
-| Example | Main modules in `Qhl/Examples` |
-| --- | --- |
-| Bell-state preparation | `BellStateTriple` |
-| Parallel Hadamard | `ParallelHadamardTriple` |
-| QFT | `QFTClassicalTriple`, `QFTComplete` |
-| Inverse QFT | `InverseQFTClassicalTriple` |
-| QPE | `QPEClassicalTriple` |
-| Bounded Repeat-Until-Success | `BoundedRUSTriple`, `RUSZeroBound` |
-| Trotter product formula with approximation error | `TrotterTFIMClassicalTriple`, `TrotterTFIMTriple` |
-| Cluster-state preparation | `ClusterStateTriple` |
-| Bravyi–Kitaev encoding | `BKTransformTriple`, `BKTransformWp` |
-| Fermi–Hubbard LCU block encoding | `HubbardLCUTriple`, `HubbardLCUPredicate`, `HubbardExactExpectation` |
-| Fermi–Hubbard QSP polynomial transformation | `HubbardQSPBK`, `HubbardQSPSpectral`, `HubbardExactExpectation` |
+| Example | File | Selected declaration |
+| --- | --- | --- |
+| Bell state | `BellStateTriple.lean` | `Qhl.BellProgram.bellValid` |
+| Parallel Hadamard | `ParallelHadamardTriple.lean` | `Qhl.ParallelHadamardSource.phDeriv` |
+| QFT | `QFTComplete.lean` | `Qhl.QFTCompleteSource.qftAllInputDeriv` |
+| Inverse QFT | `InverseQFTClassicalTriple.lean` | `Qhl.InverseQFTClassicalSource.iqftRevDeriv` |
+| QPE | `QPEClassicalTriple.lean` | `Qhl.QPEClassicalSource.qpeDeriv` |
+| Cluster state | `ClusterStateTriple.lean` | `Qhl.ClusterStateTriple.clusterSourceDeriv` |
+| Repeat-until-success | `BoundedRUSTriple.lean` | `Qhl.BoundedRUS.rusClassicalSourceDeriv`, `rusClassicalSuccessSourceDeriv` |
+| Trotter | `TrotterTFIMClassicalTriple.lean` | `Qhl.TrotterTFIMClassical.approxSourceDeriv` |
+| Bravyi–Kitaev | `BKTransformPartialTriple.lean` | `Qhl.BKTransformIntervals.partialFormulaDeriv` |
+| LCU | `HubbardLCUCoherentInitialized.lean` | `Qhl.HubbardLCUCoherent.originalDeriv` |
+| Quantum walk | `HubbardWalkTriple.lean` | `Qhl.HubbardWalk.specification` |
 
-For example, to build only the bounded RUS example:
+The selected examples are exactly those in the latest paper: Bell state, PH,
+QFT, IQFT, QPE, cluster state, RUS, Trotter, BK, LCU, and quantum walk.
+There is no standalone QSP or Shor example in this archive. Three shared
+spectral/reflection modules used by the quantum walk retain the historical
+namespace `Qhl.HubbardQSPPolynomialData`; these are dependencies of the current
+walk proof, not a QSP program or an additional example.
 
-```sh
-lake build Qhl.Examples.BoundedRUSTriple
-```
+See [the metrics policy](docs/QEDIA_METRICS.md) for the Spec/Proof counts.
+The 250-module paper closure is distinguished from two additional modules used
+by the supplied regression checks. Packaging preserves the existing Lean source
+files byte for byte; only the aggregate import entry, audit selection and packaging documentation
+are selected for this supplement.
 
-Each formal theorem states its required assumptions and precise guarantee.
+## Dependencies and attribution
 
-## Verification
-
-With Python 3 installed, run:
-
-```sh
-python3 scripts/source_rule_check.py
-```
-
-This builds the project and audits the registered source-system proofs,
-including their rule dependencies, Lean axioms, program/specification
-signatures, and measurement and RUS assertions. The audit covers its explicit
-registry of results. Full logs are retained in `.lake/prover-logs/`;
-reviewed maintenance warnings are suppressed from routine output.
-
-To reproduce the paper's source line counts:
-
-```sh
-python3 scripts/leanwc.py
-```
-
-## License
-
-Copyright 2026 Qedia contributors. Licensed under [Apache 2.0](LICENSE).
+Lean and mathlib, and the transitive dependencies pinned in the manifest, retain
+their upstream licenses. They are downloaded separately, not vendored here.
+Source comments identifying related CoqQ definitions and published mathematical
+results are preserved. This review snapshot does not grant a new public
+redistribution license.

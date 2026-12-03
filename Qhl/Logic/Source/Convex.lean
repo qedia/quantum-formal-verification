@@ -43,17 +43,17 @@ private theorem convex_effect {ι : Type*} [Fintype ι]
           (LinearMap.isPositive_one (E := HS D univ))
         simpa using h
 
-namespace SourceAssertion
+namespace CQAssertion
 noncomputable def convex {ι : Type*} [Fintype ι] (φ : σT → Prop)
-    (A : ι → SourceAssertion σT D) (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) :
-    SourceAssertion σT D where
+    (A : ι → CQAssertion σT D) (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) :
+    CQAssertion σT D where
   classical := φ
   defined σ := ∀ i, (A i).defined σ
   quantum := ⟨fun σ => ∑ i, (p i : ℂ) • (A i).quantum.op σ,
     fun σ => convex_effect _ (fun i => (A i).quantum.isEffect σ) p hp⟩
 
-noncomputable def scaled (φ : σT → Prop) (B : SourceAssertion σT D)
-    (p : ℝ≥0) (hp : p ≤ 1) : SourceAssertion σT D where
+noncomputable def scaled (φ : σT → Prop) (B : CQAssertion σT D)
+    (p : ℝ≥0) (hp : p ≤ 1) : CQAssertion σT D where
   classical := φ
   defined := B.defined
   quantum := B.quantum.scaled p p.2 (by exact_mod_cast hp)
@@ -77,7 +77,7 @@ theorem convexMax_le_one {ι : Type*} [Fintype ι] (p : ι → ℝ≥0)
   exact (Finset.single_le_sum (fun j _ => show 0 ≤ p j from zero_le) (mem_univ i)).trans hp
 
 private theorem convex_pre_le {ι : Type*} [Fintype ι]
-    (φ : σT → Prop) (A : ι → SourceAssertion σT D)
+    (φ : σT → Prop) (A : ι → CQAssertion σT D)
     (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) (σ : σT) :
     (convex φ A p hp).toAssn.op σ ≤
       ∑ i, (p i : ℂ) • ((A i).withClassical φ).toAssn.op σ := by
@@ -91,7 +91,7 @@ private theorem convex_pre_le {ι : Type*} [Fintype ι]
       (convex_smul_pos (p i) (((A i).withClassical φ).toAssn.isPositive σ))
 
 private theorem convex_post_eq {ι : Type*} [Fintype ι]
-    (ψ : σT → Prop) (B : ι → SourceAssertion σT D)
+    (ψ : σT → Prop) (B : ι → CQAssertion σT D)
     (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1)
     (hd : ∀ σ, ψ σ → ∀ i, (B i).defined σ) (σ : σT) :
     (convex ψ B p hp).toAssn.op σ =
@@ -100,7 +100,7 @@ private theorem convex_post_eq {ι : Type*} [Fintype ι]
   by_cases h : ψ σ
   · simp [toAssn, convex, withClassical, Assn.mask, h, hd σ h]
   · simp [toAssn, convex, withClassical, Assn.mask, h]
-end SourceAssertion
+end CQAssertion
 
 private theorem convex_expect_smul (p : ℝ≥0) (A : σT → EndM D (univ : Finset L))
     (s : CQState σT D) :
@@ -156,9 +156,9 @@ private theorem convex_PostH_sum {ι : Type*} [Fintype ι]
   intro i _
   exact convex_PostH_smul _ _ (A i).isPositive _
 
-namespace SourceAssertion
+namespace CQAssertion
 private theorem validTot_convex_core {ι : Type*} [Fintype ι]
-    (φ : σT → Prop) (A : ι → SourceAssertion σT D) (C : ι → Assn σT D)
+    (φ : σT → Prop) (A : ι → CQAssertion σT D) (C : ι → Assn σT D)
     (B : Assn σT D) (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) (P : Prog σT D)
     (hout : ∀ σ, (∑ i, (p i : ℂ) • (C i).op σ) ≤ B.op σ)
     (hc : ∀ i, validTot ((A i).withClassical φ).toAssn P (C i)) :
@@ -177,7 +177,7 @@ private theorem validTot_convex_core {ι : Type*} [Fintype ι]
       (fun i _ => convex_smul_pos (p i) ((C i).isPositive σ))) B.isPositive hout _
 
 private theorem validPar_convex_core {ι : Type*} [Fintype ι]
-    (φ : σT → Prop) (A : ι → SourceAssertion σT D) (C : ι → Assn σT D)
+    (φ : σT → Prop) (A : ι → CQAssertion σT D) (C : ι → Assn σT D)
     (B : Assn σT D) (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) (P : Prog σT D)
     (hout : ∀ σ, (∑ i, (p i : ℂ) • (C i).op σ) ≤ B.op σ)
     (hc : ∀ i, validPar ((A i).withClassical φ).toAssn P (C i)) :
@@ -207,7 +207,7 @@ private theorem validPar_convex_core {ι : Type*} [Fintype ι]
 /-- Convex2 with every postpredicate defined under the common postcondition.
 The index type may be empty; its strict-domain sum is then the total zero predicate. -/
 theorem validTot_convex2 {ι : Type*} [Fintype ι]
-    (φ ψ : σT → Prop) (A B : ι → SourceAssertion σT D)
+    (φ ψ : σT → Prop) (A B : ι → CQAssertion σT D)
     (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) (P : Prog σT D)
     (hdom : ∀ σ, ψ σ → ∀ i, (B i).defined σ)
     (hcomp : ∀ i, validTot ((A i).withClassical φ).toAssn P
@@ -217,7 +217,7 @@ theorem validTot_convex2 {ι : Type*} [Fintype ι]
     (fun σ => (convex_post_eq ψ B p hp hdom σ).symm.le) hcomp
 
 theorem validPar_convex2 {ι : Type*} [Fintype ι]
-    (φ ψ : σT → Prop) (A B : ι → SourceAssertion σT D)
+    (φ ψ : σT → Prop) (A B : ι → CQAssertion σT D)
     (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) (P : Prog σT D)
     (hdom : ∀ σ, ψ σ → ∀ i, (B i).defined σ)
     (hcomp : ∀ i, validPar ((A i).withClassical φ).toAssn P
@@ -227,7 +227,7 @@ theorem validPar_convex2 {ι : Type*} [Fintype ι]
     (fun σ => (convex_post_eq ψ B p hp hdom σ).symm.le) hcomp
 
 private theorem convex1_post_le {ι : Type*} [Fintype ι]
-    (ψ : ι → σT → Prop) (B : SourceAssertion σT D)
+    (ψ : ι → σT → Prop) (B : CQAssertion σT D)
     (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1)
     (hx : ∀ σ i j, i ≠ j → ψ i σ → ¬ ψ j σ) (σ : σT) :
     (∑ i, (p i : ℂ) • (B.withClassical (ψ i)).toAssn.op σ) ≤
@@ -258,7 +258,7 @@ private theorem convex1_post_le {ι : Type*} [Fintype ι]
 The common postpredicate retains its domain without any extra WD premise. -/
 theorem validTot_convex1 {ι : Type*} [Fintype ι] [Nonempty ι]
     (φ : σT → Prop) (ψ : ι → σT → Prop)
-    (A : ι → SourceAssertion σT D) (B : SourceAssertion σT D)
+    (A : ι → CQAssertion σT D) (B : CQAssertion σT D)
     (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) (P : Prog σT D)
     (hexcl : ∀ σ i j, i ≠ j → ψ i σ → ¬ ψ j σ)
     (hcomp : ∀ i, validTot ((A i).withClassical φ).toAssn P
@@ -269,7 +269,7 @@ theorem validTot_convex1 {ι : Type*} [Fintype ι] [Nonempty ι]
 
 theorem validPar_convex1 {ι : Type*} [Fintype ι] [Nonempty ι]
     (φ : σT → Prop) (ψ : ι → σT → Prop)
-    (A : ι → SourceAssertion σT D) (B : SourceAssertion σT D)
+    (A : ι → CQAssertion σT D) (B : CQAssertion σT D)
     (p : ι → ℝ≥0) (hp : ∑ i, p i ≤ 1) (P : Prog σT D)
     (hexcl : ∀ σ i j, i ≠ j → ψ i σ → ¬ ψ j σ)
     (hcomp : ∀ i, validPar ((A i).withClassical φ).toAssn P
@@ -277,5 +277,5 @@ theorem validPar_convex1 {ι : Type*} [Fintype ι] [Nonempty ι]
     validPar (convex φ A p hp).toAssn P
       (scaled (fun σ => ∃ i, ψ i σ) B (convexMax p) (convexMax_le_one p hp)).toAssn :=
   validPar_convex_core φ A _ _ p hp P (convex1_post_le ψ B p hp hexcl) hcomp
-end SourceAssertion
+end CQAssertion
 end Qhl

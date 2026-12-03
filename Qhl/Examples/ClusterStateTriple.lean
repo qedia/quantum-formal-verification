@@ -1,70 +1,11 @@
-import Qhl.Logic.Source.CountedStateChain
+import Qhl.Logic.Syntax.ProductRules
+import Qhl.Logic.Syntax.Counted
+import Qhl.Logic.Syntax.CoherentProductState
 import Qhl.Logic.ProductStateFam
-import Qhl.Logic.CountedProdChain
-import Qhl.Logic.CountedStateChain
-import Qhl.Logic.Soundness
 import Qhl.Register.GraphState
 
-/-! # The 1D cluster-state preparation triple
-
-Cluster (graph) state preparation — Briegel–Raussendorf 2001 — on the standard
-`n`-qubit world: a Hadamard on every wire, then the Ising-type entangling layer
-of `CZ` gates on the `n - 1` nearest-neighbour pairs, and its triple in
-`QHL⁺_tot`:
-
-```
-⊢ₜ { ∣0…0⟩ }  hLayer ;; czChain  { ∣C_n⟩ },
-
-C_n = 2^{-n/2} ∑_y (-1)^{∑_{j<n-1} y_j·y_{j+1}} ∣y⟩.
-```
-
-**Both loops are genuine `while` loops.** The printed system of the QHL⁺ paper
-has no rule for any other loop shape, so each layer is the counted loop
-`cnt := 0 ; while cnt < N do BODY ; cnt := cnt + 1 od` (`countedProg`) over the
-store `σT = ℕ` (`CounterLens.nat`, the one counter re-initialised by each
-loop), discharged by **one packaged-rule call per loop** — each rule derived
-from the printed constructors only: (Ax-Ass), (Ax-Uni), (R-Seq), (R-Cond),
-(R-Conseq), and **(R-Loop-tot)** with the integer variant `t σ = N − cnt σ`:
-
-* the **Hadamard layer** by ONE `DerivTot.countedProdChainSource`
-  (`Qhl/Logic/CountedProdChain.lean`) along the library product-state
-  staircase family `hadFam` (`Qhl/Register/Qubits.lean`: first `k` cells
-  `∣+⟩`, the rest `∣0⟩`); each pass is one one-cell
-  rung `DerivTot.countedRung_single` at the gate fact `H_q0`;
-* the **CZ chain** by ONE `DerivTot.countedStateChainSource`
-  (`Qhl/Logic/CountedStateChain.lean`) along the library family
-  `clusterFam n k` (`Qhl/Register/GraphState.lean`) — the state after `k`
-  edges. The passes **share wires** (edge `k` and edge `k+1` meet at cell
-  `k+1`) and the mid-loop states are **entangled**, not products, so the chain
-  runs at store-indexed pure-state endpoints (`Assn.ofStateFam`), each pass one
-  rung `DerivTot.countedRung_fam` at the library edge fact `clusterFam_step`;
-  `clusterFam` is `ℕ`-indexed already (`edgeSign` is total in the edge index),
-  so no re-indexing is needed, and it is store-constant, so the
-  counter-insensitivity premise is `rfl`;
-* the two glued by (R-Seq), the loop-entry identification
-  `clusterFam n 0 = ⊗ᵢ ∣+⟩` by `clusterFam_zero`, the counter masks collapsed
-  by (R-Conseq) at the endpoints — both endpoints are store-constant, so the
-  triple holds at an arbitrary initial counter value.
-
-The registers are genuine store-dependent register expressions (`RegExpr`, the
-paper's `q̄(t̄)`), reading the touched cell `cell n k` off the counter
-(`Qhl/Register/Qubits.lean`); `[NeZero n]` is forced by their totality, and
-where the pair expression degenerates (off the loop mask, `n = 1` only) the
-bundled gate is `1` — the paper's `Dist(q̄)` side condition is discharged only
-where the masks hold, exactly as in `Qhl/Examples/QFTTriple.lean`.
-
-The triple is genuine and non-vacuous: the precondition is literally the
-computational basis ket `∣0…0⟩` (`preState_eq_deltav`), the postcondition the
-distinct unit vector `∣C_n⟩` — pinned to its signed basis-sum form by
-`clusterState_eq_sum`, with nonzero `∣0…0⟩` coordinate `2^{-n/2}`
-(`clusterVec_apply_allFalse`). Both assertions are projector effects on
-density operators, and `clusterValid` runs `clusterDeriv` through soundness.
-
-Beyond the coordinate formula, §6 records the **stabilizer corollary**
-(`clusterState_stabilized`): the verified output `∣C_n⟩` satisfies
-`K_j ∣C_n⟩ = ∣C_n⟩` for every standard cluster stabilizer
-`K_j = Z_{j-1} X_j Z_{j+1}` (`clusterStab_clusterVec`,
-`Qhl/Register/GraphState.lean`) — the abstract graph-state specification. -/
+/-! The literal Hadamard/CZ preparation program. Its closed product and signed
+basis-sum invariants remain explicit formulas, and both loops use source rules. -/
 
 namespace Qhl.ClusterStateTriple
 
@@ -113,105 +54,6 @@ noncomputable def czChain : Prog ℕ (QubitD n) :=
 /-- **The program** (E-1): the Hadamard layer, then the `CZ` chain. -/
 noncomputable def clusterProg : Prog ℕ (QubitD n) := (hLayer n).seq (czChain n)
 
-/-! ## §3. The Hadamard layer: one counted product-state chain
-
-The loop-invariant family is the library staircase `hadFam`
-(`Qhl/Register/Qubits.lean`, Layer 4): after `k` passes the first `k` cells
-are `∣+⟩`, the rest still `∣0⟩`. -/
-
-/-- The Hadamard layer, `⊗ᵢ ∣0⟩ → ⊗ᵢ ∣+⟩`: ONE `DerivTot.countedProdChainSource`
-along `hadFam`; each pass one `DerivTot.countedRung_single` at `H_q0`. -/
-theorem hadamardDeriv :
-    DerivTot (σT := ℕ)
-      (prodA (QubitD n) (fun _ => q0) fun _ => norm_q0)
-      (hLayer n)
-      ((prodA (QubitD n) (fun _ => qplus) fun _ => norm_qplus).mask
-        fun σ => σ = n) :=
-  DerivTot.countedProdChainSource CounterLens.nat
-    (hadFam n) (norm_hadFam n) (hadFam_zero n) (hadFam_full n)
-    (DerivTot.countedRung_single_fam (hReg n) (hGate n) (cell n) (fun _ => H)
-      (fun σ => norm_hadFam n σ) (fun σ => norm_hadFam n (σ + 1))
-      (fun σ _ => ⟨(Reg.single (cell n σ)).inj, rfl⟩)
-      (fun σ hσ => by
-        change σ < n at hσ
-        rw [hadFam_ctrl n hσ, H_q0]
-        exact hadFam_step n hσ))
-    (fun _ => DerivTot.unitary_identity_mask (hReg n) (hGate n)
-      (fun σ _ => (Reg.single (cell n σ)).inj))
-
-/-! ## §4. The CZ chain: one counted state-family chain -/
-
-/-- The entangling layer, `⊗ᵢ ∣+⟩ → ∣C_n⟩`: ONE `DerivTot.countedStateChainSource`
-along the library family `clusterFam` — entangled mid-loop, hence
-state-family, not product, endpoints; each pass one `DerivTot.countedRung_fam`
-at the library edge fact `clusterFam_step` (through the cell-indexed library
-bridge `clusterFam_step_cell`).
-The family is store-constant, so counter insensitivity is `rfl`. -/
-theorem czChainDeriv :
-    DerivTot (σT := ℕ)
-      (Assn.ofStateFam (fun _ => allPlus n) fun _ => norm_allPlus n)
-      (czChain n)
-      ((Assn.ofStateFam (fun _ => clusterVec n) fun _ => norm_clusterVec n).mask
-        fun σ => σ = n - 1) :=
-  DerivTot.countedStateChainSource CounterLens.nat
-    (fun k _ => clusterFam n k) (fun k _ => norm_clusterFam n k)
-    (fun _ _ _ => rfl)
-    (funext fun _ => clusterFam_zero n) rfl
-    (DerivTot.countedRung_fam (czReg n) (czGate n)
-      (fun σ => norm_clusterFam n σ) (fun σ => norm_clusterFam n (σ + 1))
-      (fun σ hσ => by
-        change σ < n - 1 at hσ
-        have hlt : σ + 1 < n := by omega
-        have hne : cell n σ ≠ cell n (σ + 1) :=
-          cell_ne n (Nat.lt_of_succ_lt hlt) hlt (Nat.ne_of_lt (Nat.lt_succ_self σ))
-        refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
-        rw [show czGate n σ = pairGate (cell n σ) (cell n (σ + 1)) hne CZ from by
-          simp only [czGate]; rw [dif_pos hne]]
-        exact clusterFam_step_cell hlt
-          (cell_eq_mk n (Nat.lt_of_succ_lt hlt)) (cell_eq_mk n hlt) hne))
-    (fun k => DerivTot.unitary_identity_mask (czReg n) (czGate n) (fun σ hσ => by
-      have hlt : σ + 1 < n := by
-        change σ = k ∧ k < n - 1 at hσ
-        omega
-      exact (Reg.pair _ _ (cell_ne n (by omega) hlt (by omega))).inj))
-
-/-! ## §5. The triple and its soundness -/
-
-/-- **The cluster-state preparation triple** (E-2/E-3):
-
-```
-⊢ₜ { ∣0…0⟩⟨0…0∣ }  clusterProg n  { ∣C_n⟩⟨C_n∣ }
-```
-
-— (R-Seq) of the two loop derivations, (R-Conseq) collapsing the counter masks
-at the store-constant endpoints; every program constructor matched to its
-rule. -/
-theorem clusterDeriv :
-    DerivTot (σT := ℕ) (D := QubitD n)
-      (allZerosA (QubitL n) ℕ)
-      (clusterProg n)
-      (Assn.ofState (clusterVec n) (norm_clusterVec n)) :=
-  DerivTot.seq
-    (DerivTot.conseq (Assn.ofState_le_ofState rfl) (hadamardDeriv n)
-      (Assn.le_refl' _))
-    (DerivTot.conseq
-      (Assn.mask_le_of_imp_le fun σ _ => le_of_eq (by
-        rw [prodA_op, Assn.ofStateFam_op]; rfl))
-      (czChainDeriv n)
-      (Assn.mask_le_of_imp_le fun σ _ => le_of_eq (by
-        rw [Assn.ofStateFam_op, Assn.ofState_op])))
-
-/-- **The triple, semantically** (E-4) — `clusterDeriv` through soundness: for
-**every** input density operator and every initial counter value, the
-expectation of `∣0…0⟩⟨0…0∣` bounds the terminal expectation of
-`∣C_n⟩⟨C_n∣`. -/
-theorem clusterValid :
-    validTot (σT := ℕ) (D := QubitD n)
-      (allZerosA (QubitL n) ℕ)
-      (clusterProg n)
-      (Assn.ofState (clusterVec n) (norm_clusterVec n)) :=
-  (clusterDeriv n).sound
-
 end
 
 /-! ## §6. Non-vacuity: both endpoints pinned -/
@@ -255,97 +97,140 @@ theorem clusterState_stabilized (j : Fin n) :
 
 end Qhl.ClusterStateTriple
 
-#print axioms Qhl.ClusterStateTriple.clusterDeriv
-#print axioms Qhl.ClusterStateTriple.clusterValid
 #print axioms Qhl.ClusterStateTriple.clusterState_stabilized
 
-/-! # Cluster preparation through source counted loops -/
 namespace Qhl.ClusterStateTriple
-open Finset
+open Finset Syntax
 variable (n : ℕ) [NeZero n]
 
-/-- The Hadamard loop retains its exact exit counter as a classical condition. -/
-theorem hadamardSourceDeriv :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (allZerosA (QubitL n) ℕ) (fun _ => True))
-      (hLayer n)
-      (SourceAssertion.ofAssn
-        (Assn.ofStateFam (fun _ : ℕ => allPlus n) (fun _ => norm_allPlus n))
-        (fun σ => True ∧ σ = n)) := by
-  apply SourceDerivTot.countedStateChain CounterLens.nat (fun _ => n) (fun _ => True)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun k _ => prodV (QubitD n) (hadFam n k))
-    (fun k _ => norm_prodV_eq_one _ (norm_hadFam n k))
-    (hv₀ := fun _ => norm_allZerosOn (QubitL n))
-    (fun _ _ _ => rfl)
-  · intro σ _
-    rw [hadFam_zero]
-    rfl
-  · intro σ _
-    rw [hadFam_full]
-    rfl
-  · apply SourceDerivTot.unitary_stateFam_guard (hReg n) (hGate n)
-      _ _ _ _ _ (fun σ _ => (Reg.single (cell n σ)).inj)
-    intro σ hσ
-    change regLift (Reg.single (cell n σ))
-      (singleGate (QubitD n) (cell n σ) H) (prodV (QubitD n) (hadFam n σ)) = _
-    change True ∧ σ < n at hσ
-    change _ = prodV (QubitD n) (hadFam n (σ + 1))
-    rw [regLift_singleGate_prodV, hadFam_ctrl n hσ.2, H_q0, hadFam_step n hσ.2]
-  · intro z
-    exact SourceDerivTot.unitary_identity _ _ _ (fun σ _ => (Reg.single (cell n σ)).inj)
+noncomputable abbrev hadamardFormula (k : ℕ → ℕ) :=
+  ambientProductFormula (fun s => hadFam n (k s))
 
-/-- The CZ loop retains its exact exit counter and uses the entangled state family. -/
-theorem czChainSourceDeriv :
-    SourceDerivTot
-      (SourceAssertion.ofAssn
-        (Assn.ofStateFam (fun _ : ℕ => allPlus n) (fun _ => norm_allPlus n))
-        (fun _ => True))
+noncomputable abbrev clusterStateFormula (k : ℕ → ℕ) :
+    FormalState ℕ (QubitD n) (fun _ => univ) :=
+  FormalState.productSum n (fun m s => (Real.sqrt 2 : ℂ)⁻¹ ^ n * czSign n (k s) m)
+    (fun m _ i => qbit (m i))
+
+noncomputable abbrev clusterFormula (k : ℕ → ℕ) :=
+  QuantumPredicate.state (clusterStateFormula n k)
+
+theorem clusterStateFormula_eval (k : ℕ → ℕ) (s : ℕ) :
+    (clusterStateFormula n k).eval s = clusterFam n (k s) := by
+  rw [clusterStateFormula, FormalState.eval_productSum, clusterFam_eq_sum]
+  simp only [prodV_qbit]
+
+theorem clusterFormula_defined (k : ℕ → ℕ) (s : ℕ) :
+    (clusterFormula n k).Defined s := by
+  refine ⟨FormalState.exists_productSum _ _ _ _, ?_⟩
+  rw [clusterStateFormula_eval]
+  exact norm_clusterFam n (k s)
+
+theorem clusterFormula_eval (k : ℕ → ℕ) (s : ℕ) :
+    (clusterFormula n k).eval s = outerLM (clusterFam n (k s)) (clusterFam n (k s)) := by
+  simp only [clusterFormula, QuantumPredicate.eval_state, clusterStateFormula_eval]
+
+theorem clusterFormula_source (k : ℕ → ℕ) (φ : ℕ → Prop) :
+    (clusterFormula n k).toSource φ = CQAssertion.ofAssn
+      (Assn.ofStateFam (fun s => clusterFam n (k s)) (fun s => norm_clusterFam n (k s))) φ :=
+  QuantumPredicate.toSource_eq_of_eval _ (clusterFormula_defined n k) _
+    (clusterFormula_eval n k) φ
+
+/-- Complete assertions at the two closed state-family cuts. -/
+noncomputable abbrev hadamardAssertion (k : ℕ → ℕ)
+    (φ : ClassicalFormula ℕ (QubitD n)) : AssertionFormula ℕ (QubitD n) :=
+  ⟨φ, fun _ => univ, hadamardFormula n k⟩
+
+noncomputable abbrev clusterAssertion (k : ℕ → ℕ)
+    (φ : ClassicalFormula ℕ (QubitD n)) : AssertionFormula ℕ (QubitD n) :=
+  ⟨φ, fun _ => univ, clusterFormula n k⟩
+
+def counterAt (bound : ℕ) : ClassicalFormula ℕ (QubitD n) :=
+  .and .truth (.relation "counter = bound" (fun k : ℕ => k = bound)
+    (.parameter "counter" id))
+
+theorem hadamardFormulaDeriv :
+    TotDerivable (hadamardAssertion n (fun _ => 0) .truth).toSource
+      (hLayer n) (hadamardAssertion n (fun _ => n) (counterAt n n)).toSource := by
+  apply QuantumPredicate.countedClosed
+    (hF := fun k => defined_ambientProductFormula _ (fun s => norm_hadFam n (k s)))
+    CounterLens.nat n .truth (hadamardFormula n)
+    (fun k s v => by simp only [hadamardFormula, eval_ambientProductFormula] <;> rfl)
+    (.unitary 1 (hReg n) (hGate n)) (fun _ _ => Iff.rfl) ?_ (by trivial)
+  apply productUnitary (hReg n) (hGate n)
+    (φ := .and .truth (ClassicalFormula.counterBelow CounterLens.nat (fun _ => n)))
+    (fun s i => norm_hadFam n (s+1) i)
+  intro s hs
+  simp only [ClassicalFormula.counterBelow, ClassicalFormula.eval, ClassicalTerm.eval] at hs
+  refine ⟨(Reg.single (cell n s)).inj, ?_⟩
+  change True ∧ s < n at hs
+  change regLift (Reg.single (cell n s)) (singleGate (QubitD n) (cell n s) H)
+    (prodV (QubitD n) (hadFam n s)) = prodV (QubitD n) (hadFam n (s+1))
+  rw [regLift_singleGate_prodV, hadFam_ctrl n hs.2, H_q0, hadFam_step n hs.2]
+
+theorem czChainFormulaDeriv :
+    TotDerivable (clusterAssertion n (fun _ => 0) .truth).toSource
       (czChain n)
-      (SourceAssertion.ofAssn
-        (Assn.ofStateFam (fun _ : ℕ => clusterVec n) (fun _ => norm_clusterVec n))
-        (fun σ => True ∧ σ = n - 1)) := by
-  have hd (σ : ℕ) (h : σ < n - 1) : Function.Injective (czReg n σ) := by
-    have hlt : σ + 1 < n := by omega
+      (clusterAssertion n (fun _ => n-1) (counterAt n (n-1))).toSource := by
+  have hd (s : ℕ) (h : s < n-1) : Function.Injective (czReg n s) := by
+    have hlt : s+1 < n := by omega
     exact (Reg.pair _ _ (cell_ne n (by omega) hlt (by omega))).inj
-  apply SourceDerivTot.countedStateChain CounterLens.nat (fun _ => n - 1) (fun _ => True)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun k _ => clusterFam n k) (fun k _ => norm_clusterFam n k)
-    (fun _ _ _ => rfl) (fun _ _ => clusterFam_zero n) (fun _ _ => rfl)
-  · apply SourceDerivTot.unitary_stateFam_guard (czReg n) (czGate n)
-      _ _ _ _ _ (fun σ h => hd σ h.2)
-    intro σ hσ
-    have hlt : σ + 1 < n := by have := hσ.2; change σ < n - 1 at this; omega
-    have hne : cell n σ ≠ cell n (σ + 1) :=
-      cell_ne n (by omega) hlt (by omega)
-    rw [show czGate n σ = pairGate (cell n σ) (cell n (σ + 1)) hne CZ from by
-      simp only [czGate]; rw [dif_pos hne]]
-    exact clusterFam_step_cell hlt (cell_eq_mk n (by omega)) (cell_eq_mk n hlt) hne
-  · intro z
-    exact SourceDerivTot.unitary_identity _ _ _ (fun σ h => hd σ h.2.1)
+  apply QuantumPredicate.countedClosed (hF := clusterFormula_defined n)
+    CounterLens.nat (n-1) .truth (clusterFormula n)
+    (fun k s v => by simp only [clusterFormula_eval] <;> rfl)
+    (.unitary 2 (czReg n) (czGate n)) (fun _ _ => Iff.rfl) ?_ (by trivial)
+  apply QuantumPredicate.unitary_stateFormula (czReg n) (czGate n)
+    (clusterStateFormula n CounterLens.nat.get)
+    (clusterStateFormula n (fun s => CounterLens.nat.get s + 1))
+    (.and .truth (ClassicalFormula.counterBelow CounterLens.nat (fun _ => n-1))) (fun s h => by
+      simp only [ClassicalFormula.counterBelow, ClassicalFormula.eval, ClassicalTerm.eval] at h
+      exact hd s h.2)
+  intro s hs
+  simp only [ClassicalFormula.counterBelow, ClassicalFormula.eval, ClassicalTerm.eval] at hs
+  simp only [clusterStateFormula_eval]
+  have hlt : s+1 < n := by have hk : s < n-1 := hs.2; omega
+  have hne : cell n s ≠ cell n (s+1) := cell_ne n (by omega) hlt (by omega)
+  rw [show czGate n s = pairGate (cell n s) (cell n (s+1)) hne CZ from by
+    simp only [czGate]; rw [dif_pos hne]]
+  exact clusterFam_step_cell hlt (cell_eq_mk n (by omega)) (cell_eq_mk n hlt) hne
 
-/-- The exact original cluster program and quantum endpoints through source rules. -/
+/-- Composition of the two formula loop proofs at the all-plus state. -/
+theorem clusterFormulaDeriv :
+    TotDerivable (hadamardAssertion n (fun _ => 0) .truth).toSource
+      (clusterProg n) (clusterAssertion n (fun _ => n-1) .truth).toSource := by
+  refine .seq (hadamardFormulaDeriv n)
+    (.conseqDomain ?_ (czChainFormulaDeriv n) ?_)
+  · apply QuantumPredicate.domainEntails_of_eval
+    · intro s _
+      exact ⟨trivial, clusterFormula_defined n _ s⟩
+    · intro s _
+      rw [eval_ambientProductFormula, clusterFormula_eval, hadFam_full, clusterFam_zero]
+      exact le_rfl
+  · exact QuantumPredicate.domainEntails_of_eval _ _ _ _
+      (fun s h => ⟨trivial, h.2⟩) (fun _ _ => le_rfl)
+
+/-- The original zero-to-cluster specification is the formula interpretation. -/
 theorem clusterSourceDeriv :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (allZerosA (QubitL n) ℕ) (fun _ => True))
+    TotDerivable
+      (CQAssertion.ofAssn (allZerosA (QubitL n) ℕ) (fun _ => True))
       (clusterProg n)
-      (SourceAssertion.ofAssn (Assn.ofState (clusterVec n) (norm_clusterVec n))
+      (CQAssertion.ofAssn (Assn.ofState (clusterVec n) (norm_clusterVec n))
         (fun _ => True)) := by
-  refine .seq (hadamardSourceDeriv n) (.conseq ?_ (czChainSourceDeriv n) ?_)
-  · apply SourceAssertion.entails_ofAssn
-    · intro _ _; trivial
-    · intro _ _; exact le_rfl
-  · apply SourceAssertion.entails_ofAssn
-    · intro _ _; trivial
-    · intro _ _; exact le_rfl
+  have h := clusterFormulaDeriv n
+  change TotDerivable ((hadamardFormula n (fun _ => 0)).toSource (fun _ => True))
+    (clusterProg n) ((clusterFormula n (fun _ => n-1)).toSource (fun _ => True)) at h
+  rw [toSource_ambientProductFormula _ (fun s => norm_hadFam n 0),
+    clusterFormula_source] at h
+  simpa only [hadFam_zero, allZerosA, allZerosOn, clusterVec, Assn.ofStateFam,
+    Assn.ofState] using h
 
-/-- The original cluster semantic triple, obtained from source soundness. -/
 theorem clusterSourceValid :
     validTot (allZerosA (QubitL n) ℕ) (clusterProg n)
       (Assn.ofState (clusterVec n) (norm_clusterVec n)) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using (clusterSourceDeriv n).sound
+  simpa only [CQAssertion.toAssn_ofAssn_true] using (clusterSourceDeriv n).sound
+
+theorem clusterValid : validTot (allZerosA (QubitL n) ℕ) (clusterProg n)
+    (Assn.ofState (clusterVec n) (norm_clusterVec n)) := clusterSourceValid n
 
 end Qhl.ClusterStateTriple
-
-#print axioms Qhl.ClusterStateTriple.clusterSourceDeriv
+#print axioms Qhl.ClusterStateTriple.clusterFormulaDeriv
 #print axioms Qhl.ClusterStateTriple.clusterSourceValid

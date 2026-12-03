@@ -3,14 +3,14 @@ import Qhl.HSpace.ProjectorDistance
 
 /-! # Effect-valued approximation of verified quantum programs
 
-Scaling is derived by induction on the encoded proof rules. Approximate
-postconditions remain effects, so the resulting triples retain validity for
-all input density operators through the existing soundness theorem.
+Scaling follows from linearity of positive history expectations. Approximate
+postconditions remain effects, and the resulting triples hold for all input
+density operators.
 -/
 
 namespace Qhl
 open Finset
-open scoped ComplexOrder ComplexInnerProductSpace
+open scoped ComplexOrder ComplexInnerProductSpace NNReal ENNReal
 
 variable {L : Type*} [Fintype L] [DecidableEq L]
 variable {D : L → Type*} [∀ i, Fintype (D i)] [∀ i, DecidableEq (D i)]
@@ -76,28 +76,58 @@ end Assn
 
 
 
+/-- Nonnegative scalar multiplication commutes with expectation. -/
+theorem expectE_smul_nonneg (p : ℝ≥0) (A : σT → EndM D (univ : Finset L))
+    (s : CQState σT D) :
+    expectE (fun σ => (p : ℂ) • A σ) s = (p : ℝ≥0∞) * expectE A s := by
+  rw [expectE, expect, LinearMap.comp_smul, map_smul, smul_eq_mul,
+    Complex.mul_re]
+  simp only [Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero]
+  change ENNReal.ofReal ((p : ℝ) * expect A s) = (p : ℝ≥0∞) * expectE A s
+  simpa only [ENNReal.ofReal_coe_nnreal, expectE] using
+    (ENNReal.ofReal_mul (p := (p : ℝ)) (q := expect A s) p.2)
+
+private theorem dSum_mul_nonneg (r : ℝ≥0∞) (f : CQState σT D → ℝ≥0∞)
+    (c : Config σT D) (n : ℕ) :
+    dSum (fun t => r * f t) c n = r * dSum f c n := by
+  simp only [dSum]
+  generalize boundedFront c n = l
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    simp only [List.map_cons, List.sum_cons, ih]
+    have hd : dVal (fun t => r * f t) a = r * dVal f a := by
+      unfold dVal
+      split_ifs <;> simp
+    rw [hd, mul_add]
+
+/-- Nonnegative scalar multiplication commutes with positive post-expectation. -/
+theorem PostH_smul_nonneg (p : ℝ≥0) (A : σT → EndM D (univ : Finset L))
+    (hA : ∀ σ, (A σ).IsPositive) (c : Config σT D) :
+    PostH c (fun σ => (p : ℂ) • A σ) = (p : ℝ≥0∞) * PostH c A := by
+  have hp : ∀ σ, ((p : ℂ) • A σ).IsPositive :=
+    fun σ => (hA σ).smul_of_nonneg (Complex.zero_le_real.mpr p.2)
+  rw [PostH_eq_tsum hp, PostH_eq_tsum hA,
+    ← ENNReal.tsum_mul_left]
+  apply tsum_congr
+  intro n
+  unfold postAtE
+  rw [show expectE (fun σ => (p : ℂ) • A σ) = fun s => (p : ℝ≥0∞) * expectE A s
+    from funext (expectE_smul_nonneg p A)]
+  exact dSum_mul_nonneg _ _ _ _
+
 /-- Multiplying both assertions by the same constant in `[0,1]` preserves
-constructor derivability, including genuine loops. -/
-theorem DerivTot.scaled {A B : Assn σT D} {P : Prog σT D}
-    (h : DerivTot A P B) (c : ℝ) (h0 : 0 ≤ c) (h1 : c ≤ 1) :
-    DerivTot (A.scaled c h0 h1) P (B.scaled c h0 h1) := by
-  induction h with
-  | skip A => exact .skip _
-  | assign f A => simpa using DerivTot.assign f (A.scaled c h0 h1)
-  | initProg S A => simpa using DerivTot.initProg S (A.scaled c h0 h1)
-  | unitary r U A => simpa using DerivTot.unitary r U (A.scaled c h0 h1)
-  | measure r M upd A => simpa using DerivTot.measure r M upd (A.scaled c h0 h1)
-  | seq _ _ ih₁ ih₂ => exact ih₁.seq ih₂
-  | cond _ _ ih₁ ih₀ => simpa using DerivTot.cond ih₁ ih₀
-  | whileLoop t _ ih =>
-      simpa [Assn.mand, Assn.mandNot] using
-        DerivTot.whileLoop t (fun n => by simpa [Assn.mand] using ih n)
-  | whileLoopSource t hbound hInv hRank ihInv ihRank =>
-      simpa [Assn.mand, Assn.mandNot] using
-        DerivTot.whileLoopSource t hbound
-          (by simpa [Assn.mand] using ihInv) hRank
-  | conseq hpre _ hpost ih =>
-      exact .conseq (Assn.scaled_mono hpre c h0 h1) ih (Assn.scaled_mono hpost c h0 h1)
+semantic total correctness. -/
+theorem validTot.scaled {A B : Assn σT D} {P : Prog σT D}
+    (h : validTot A P B) (c : ℝ) (h0 : 0 ≤ c) (h1 : c ≤ 1) :
+    validTot (A.scaled c h0 h1) P (B.scaled c h0 h1) := by
+  intro s
+  let p : ℝ≥0 := ⟨c, h0⟩
+  change expectE (fun σ => (p : ℂ) • A.op σ) s ≤
+    PostH (Config.init P s) (fun σ => (p : ℂ) • B.op σ)
+  rw [expectE_smul_nonneg p A.op s,
+    PostH_smul_nonneg p B.op B.isPositive (Config.init P s)]
+  exact mul_le_mul_right (h s) _
 
 /-- The normalization used by approximate postconditions lies in `[0,1]`. -/
 theorem approxCoeff_nonneg {ε : ℝ} (hε : 0 ≤ ε) : 0 ≤ (1 + ε)⁻¹ :=
@@ -161,14 +191,14 @@ theorem Assn.approx_op_eq (A : Assn σT D) (ε : ℝ) (hε : 0 ≤ ε) (σ : σT
   push_cast
   ring
 
-/-- An operator-error entailment transfers any constructor derivation to a
+/-- An operator-error entailment transfers semantic total correctness to a
 normalized approximate postcondition. No restriction on input states is used. -/
-theorem DerivTot.approx_of_le {A B : Assn σT D} {P : Prog σT D}
-    (h : DerivTot A P B) (C : Assn σT D) (ε : ℝ) (hε : 0 ≤ ε)
+theorem validTot.approx_of_le {A B : Assn σT D} {P : Prog σT D}
+    (h : validTot A P B) (C : Assn σT D) (ε : ℝ) (hε : 0 ≤ ε)
     (hle : ∀ σ, B.op σ ≤ C.op σ + (ε : ℂ) • 1) :
-    DerivTot (A.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε))
+    validTot (A.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε))
       P (C.approx ε hε) := by
-  refine .conseq (fun _ => le_rfl)
+  refine validTot_conseq (fun _ => le_rfl)
     (h.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε)) ?_
   intro σ
   rw [Assn.scaled_op, Assn.approx_op_eq]
@@ -176,11 +206,11 @@ theorem DerivTot.approx_of_le {A B : Assn σT D} {P : Prog σT D}
 
 /-- A postcondition mask restricts the states on which the error entailment
 must be established. Outputs outside the mask contribute zero. -/
-theorem DerivTot.approx_mask_of_le {A B : Assn σT D} {P : Prog σT D}
-    {φ : σT → Prop} (h : DerivTot A P (B.mask φ))
+theorem validTot.approx_mask_of_le {A B : Assn σT D} {P : Prog σT D}
+    {φ : σT → Prop} (h : validTot A P (B.mask φ))
     (C : Assn σT D) (ε : ℝ) (hε : 0 ≤ ε)
     (hle : ∀ σ, φ σ → B.op σ ≤ C.op σ + (ε : ℂ) • 1) :
-    DerivTot (A.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε))
+    validTot (A.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε))
       P (C.approx ε hε) := by
   apply h.approx_of_le C ε hε
   intro σ
@@ -195,11 +225,11 @@ theorem DerivTot.approx_mask_of_le {A B : Assn σT D} {P : Prog σT D}
 /-- Transfer a verified exact pure-state output to a nearby target state.
 The error is represented in the postcondition effect, not by restricting
 validity to the particular pure input used to state the exact specification. -/
-theorem DerivTot.approx_state {A : Assn σT D} {P : Prog σT D}
+theorem validTot.approx_state {A : Assn σT D} {P : Prog σT D}
     {u v : HS D (univ : Finset L)} {hu : ‖u‖ = 1} {hv : ‖v‖ = 1}
-    (h : DerivTot A P (Assn.ofState u hu)) (ε : ℝ) (hε : 0 ≤ ε)
+    (h : validTot A P (Assn.ofState u hu)) (ε : ℝ) (hε : 0 ≤ ε)
     (hdist : ‖u - v‖ ≤ ε) :
-    DerivTot (A.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε))
+    validTot (A.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε))
       P ((Assn.ofState v hv).approx ε hε) := by
   apply h.approx_of_le (Assn.ofState v hv) ε hε
   intro σ
@@ -207,12 +237,12 @@ theorem DerivTot.approx_state {A : Assn σT D} {P : Prog σT D}
 
 /-- The state-family version allows the output mask to supply the hypotheses
 needed for the approximation estimate. -/
-theorem DerivTot.approx_stateFam {A : Assn σT D} {P : Prog σT D}
+theorem validTot.approx_stateFam {A : Assn σT D} {P : Prog σT D}
     {u v : σT → HS D (univ : Finset L)}
     {hu : ∀ σ, ‖u σ‖ = 1} {hv : ∀ σ, ‖v σ‖ = 1} {φ : σT → Prop}
-    (h : DerivTot A P ((Assn.ofStateFam u hu).mask φ))
+    (h : validTot A P ((Assn.ofStateFam u hu).mask φ))
     (ε : ℝ) (hε : 0 ≤ ε) (hdist : ∀ σ, φ σ → ‖u σ - v σ‖ ≤ ε) :
-    DerivTot (A.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε))
+    validTot (A.scaled (1 + ε)⁻¹ (approxCoeff_nonneg hε) (approxCoeff_le_one hε))
       P ((Assn.ofStateFam v hv).approx ε hε) := by
   apply h.approx_mask_of_le (Assn.ofStateFam v hv) ε hε
   intro σ hφ

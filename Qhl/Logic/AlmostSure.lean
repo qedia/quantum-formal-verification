@@ -13,16 +13,16 @@ correct for the invariant `J` and each iteration multiplies the
 mass telescopes geometrically to zero and the loop is totally correct — the
 nontermination quantity of the `while` is zero on invariant inputs.
 
-The rule is deliberately **not** a new constructor of `DerivTot`: a loop that
+The rule is deliberately **not** a new source constructor: a loop that
 terminates only almost surely is genuinely underivable in the ranked total
-system (`DerivTot.whileLoop` demands a ranking function `t : σT → ℕ` that
+system (`TotDerivable.whileLoop` demands a nonnegative integer rank that
 strictly decreases at *every* iteration), so the rule lives at the `validTot`
 level, exactly like `validTot_while` whose stage/exit/limit skeleton it reuses
 — only the ranking-based descent is replaced by the geometric decay
 `Δₙ₊₁ ≤ c · Δₙ ⇒ Δₙ ≤ cⁿ · Δ₀ → 0`. This file is a port of master's
 `rule_loop_ast` (`AlmostSureTermination.lean`) to the CoqQ-branch semantics.
 
-The file is purely **additive**: `Qhl/Logic/Rules.lean`, `Qhl/Logic/Soundness.lean`
+The file is purely **additive**: `Qhl/Logic/Source/Rules.lean`, `Qhl/Logic/Soundness.lean`
 and everything under `Qhl/Program/` are untouched, and nothing here is
 axiomatized — the geometric-series limit is *proved*
 (`ENNReal.tendsto_pow_atTop_nhds_zero_of_lt_one` plus `ge_of_tendsto'`).
@@ -33,7 +33,7 @@ Contents:
   mass splits `expectE_add_expectE_compl` (pointwise) and
   `PostH_add_PostH_compl` (run level, `PostH A + PostH Aᶜ = TermH`);
 * `LoopBodyContraction` — the uniform-contraction premise;
-* `validTot_while_ast` — the rule, and `validTot_while_ast'` its `DerivTot`-fed
+* `validTot_while_ast` — the rule, and `validTot_while_ast'` its `validTot`-fed
   corollary;
 * `LoopBodyContraction.of_complement` — a Hoare-style discharge of the
   contraction premise through a *complement* triple (the contraction premise
@@ -273,7 +273,7 @@ iteration contracts the guard-true invariant mass by a uniform factor `c < 1`,
 then the loop is totally correct: `{J} while b do P {J ∧ ¬b}`, with **zero**
 nontermination mass on invariant inputs.
 
-This is a `validTot`-level theorem, not a `DerivTot` constructor: the ranked
+This is a `validTot`-level theorem, not a source constructor: the ranked
 total system cannot derive a loop that only terminates almost surely. The proof
 is the finite-stage bound `astStage` plus the geometric limit `astDelta_le_pow`
 — the residual `cⁿ · ⟨J ∧ b⟩` tends to `0` because `⟨J ∧ b⟩` is finite (bounded
@@ -300,13 +300,12 @@ theorem validTot_while_ast {b : σT → Bool} {J : Assn σT D} {P : Prog σT D}
   refine ge_of_tendsto' hlim fun n => ?_
   exact (astStage hbody n s).trans (add_le_add le_rfl (astDelta_le_pow hcontract n s))
 
-/-- The paper-shaped corollary: the body premise fed by a genuine `DerivTot`
-derivation (the loop itself still lives at the semantic level). -/
+/-- The paper-shaped corollary with a semantic total-correctness body premise. -/
 theorem validTot_while_ast' {b : σT → Bool} {J : Assn σT D} {P : Prog σT D}
-    (c : ℝ≥0) (hc : c < 1) (hbody : DerivTot (J.mand b) P J)
+    (c : ℝ≥0) (hc : c < 1) (hbody : validTot (J.mand b) P J)
     (hcontract : LoopBodyContraction b P J c) :
     validTot J (.while b P) (J.mandNot b) :=
-  validTot_while_ast c hc hbody.sound hcontract
+  validTot_while_ast c hc hbody hcontract
 
 /-! ## Discharging the contraction premise through a complement triple
 

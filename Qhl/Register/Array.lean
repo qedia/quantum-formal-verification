@@ -55,6 +55,10 @@ instance (r : RegExpr σT L k) (σ : σT) : Decidable (r.dist σ) :=
 @[simp]
 theorem dist_const (r : Reg L k) (σ : σT) : dist (const (σT := σT) r) σ := r.inj
 
+/-- Constant-register distinctness also simplifies in its injectivity form. -/
+@[simp] theorem injective_const (r : Reg L k) (σ : σT) :
+    Function.Injective (const (σT := σT) r σ) := dist_const r σ
+
 /-- Evaluation of a register expression: a register when the cells are
 distinct, `none` otherwise (master `evalQArray?`). -/
 def eval? (r : RegExpr σT L k) (σ : σT) : Option (Reg L k) :=

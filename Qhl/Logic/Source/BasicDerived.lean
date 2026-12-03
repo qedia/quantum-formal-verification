@@ -16,10 +16,10 @@ variable {L : Type*} [Fintype L] [DecidableEq L]
 variable {D : L → Type*} [∀ i, Fintype (D i)] [∀ i, DecidableEq (D i)]
 variable [∀ i, Inhabited (D i)] {σT : Type*}
 
-namespace SourceAssertion
+namespace CQAssertion
 
 /-- A total quantum predicate paired with an explicit classical condition. -/
-def ofAssn (A : Assn σT D) (φ : σT → Prop) : SourceAssertion σT D where
+def ofAssn (A : Assn σT D) (φ : σT → Prop) : CQAssertion σT D where
   classical := φ
   defined _ := True
   quantum := A
@@ -45,9 +45,9 @@ theorem entails_ofAssn (A B : Assn σT D) (φ ψ : σT → Prop)
     Entails (ofAssn A φ) (ofAssn B ψ) :=
   ⟨hc, fun σ hφ => ⟨Iff.rfl, fun _ => hq σ hφ⟩⟩
 
-end SourceAssertion
+end CQAssertion
 
-namespace SourceDerivTot
+namespace TotDerivable
 
 /-- Source unitary and consequence, with distinctness required under the
 actual input classical condition. -/
@@ -57,10 +57,10 @@ theorem unitary_ofAssn {k : ℕ} (r : RegExpr σT L k)
     (hc : ∀ σ, φ σ → ψ σ)
     (hdist : ∀ σ, φ σ → Function.Injective (r σ))
     (hq : ∀ σ, φ σ → A.op σ ≤ (B.unitaryPre r U).op σ) :
-    SourceDerivTot (SourceAssertion.ofAssn A φ) (.unitary k r U)
-      (SourceAssertion.ofAssn B ψ) := by
-  refine .conseq ?_ (.unitary r U (SourceAssertion.ofAssn B ψ))
-    (SourceAssertion.entails_refl _)
+    TotDerivable (CQAssertion.ofAssn A φ) (.unitary k r U)
+      (CQAssertion.ofAssn B ψ) := by
+  refine .conseq ?_ (.unitary r U (CQAssertion.ofAssn B ψ))
+    (CQAssertion.entails_refl _)
   refine ⟨hc, ?_⟩
   intro σ hφ
   exact ⟨⟨fun _ => ⟨hdist σ hφ, True.intro⟩, fun _ => True.intro⟩,
@@ -71,10 +71,10 @@ projector conjugation identity. -/
 theorem unitary_state {k : ℕ} (r : Reg L k) (U : UnitaryOp (TSpace D r.toFun))
     {v w : HS D (univ : Finset L)} (hv : ‖v‖ = 1) (hw : ‖w‖ = 1)
     (hU : regLift r (U : TSpace D r.toFun →ₗ[ℂ] TSpace D r.toFun) v = w) :
-    SourceDerivTot (σT := σT)
-      (SourceAssertion.ofAssn (Assn.ofState v hv) (fun _ => True))
+    TotDerivable (σT := σT)
+      (CQAssertion.ofAssn (Assn.ofState v hv) (fun _ => True))
       (.unitary k (RegExpr.const r) fun _ => U)
-      (SourceAssertion.ofAssn (Assn.ofState w hw) (fun _ => True)) := by
+      (CQAssertion.ofAssn (Assn.ofState w hw) (fun _ => True)) := by
   apply unitary_ofAssn _ _ _ _ _ _ (fun _ h => h) (fun _ _ => r.inj)
   intro σ _
   refine le_of_eq (Eq.symm (Eq.trans
@@ -91,8 +91,8 @@ theorem unitary_stateFam_guard {k : ℕ} (r : RegExpr σT L k)
     (hdist : ∀ σ, φ σ → Function.Injective (r σ))
     (hU : ∀ σ (hφ : φ σ),
       regLift ⟨r σ, hdist σ hφ⟩ (U σ) (v σ) = w σ) :
-    SourceDerivTot (SourceAssertion.ofAssn (Assn.ofStateFam v hv) φ)
-      (.unitary k r U) (SourceAssertion.ofAssn (Assn.ofStateFam w hw) φ) := by
+    TotDerivable (CQAssertion.ofAssn (Assn.ofStateFam v hv) φ)
+      (.unitary k r U) (CQAssertion.ofAssn (Assn.ofStateFam w hw) φ) := by
   apply unitary_ofAssn _ _ _ _ _ _ (fun _ h => h) hdist
   intro σ hφ
   refine le_of_eq (Eq.symm (Eq.trans
@@ -104,11 +104,11 @@ theorem unitary_stateFam_guard {k : ℕ} (r : RegExpr σT L k)
 theorem unitary_identity {k : ℕ} (r : RegExpr σT L k)
     (U : ∀ σ, UnitaryOp (TSpace D (r σ))) (φ : σT → Prop)
     (hdist : ∀ σ, φ σ → Function.Injective (r σ)) :
-    SourceDerivTot (SourceAssertion.identity (D := D) φ) (.unitary k r U)
-      (SourceAssertion.identity (D := D) φ) := by
+    TotDerivable (CQAssertion.identity (D := D) φ) (.unitary k r U)
+      (CQAssertion.identity (D := D) φ) := by
   apply unitary_ofAssn r U Assn.one Assn.one φ φ (fun _ h => h) hdist
   intro σ hφ
   rw [Assn.unitaryPre_one_op r U (hdist σ hφ), Assn.one_op]
 
-end SourceDerivTot
+end TotDerivable
 end Qhl

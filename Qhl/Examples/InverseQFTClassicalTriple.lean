@@ -1,3 +1,5 @@
+import Qhl.Logic.Source.ProductStateFam
+import Qhl.Logic.Syntax.ProductRules
 import Qhl.Examples.QFTClassicalTriple
 import Qhl.Examples.InverseQFTTriple
 
@@ -7,8 +9,8 @@ The width remains a fixed quantum-world parameter. The classical store and
 endpoint assertions are exactly those of `QFTClassicalTriple`, with the
 endpoints reversed. The literal inverse circuit traverses the QFT invariant
 families backward, reading the input array from the store in every invariant.
-All loop derivations use source counted-loop rules and separate identity
-termination premises. The old two-counter development remains unchanged.
+All loop derivations use source counted-loop rules with joint preservation and rank
+decrease.
 -/
 
 namespace Qhl.InverseQFTClassicalTriple
@@ -44,53 +46,6 @@ theorem iqftRevCir_preserves_input : (iqftRevCir n).Preserves (fun σ => σ.2) :
     stageCounter, rungCounter, CounterLens.pullbackFst, CounterLens.pullback,
     StoreLens.fst, CounterLens.fst, CounterLens.snd]
 
-/-- The backward reversal reads the stored array in its invariant. -/
-theorem revCircBack_deriv :
-    DerivTot
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (iqftRevFamN n σ.2 0))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_iqftRevFamN n σ.2 0))).mask fun _ => True)
-      (revCirc n)
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (iqftRevFamN n σ.2 (n / 2)))
-        (fun σ : Store n =>
-          norm_prodV_eq_one _ (norm_iqftRevFamN n σ.2 (n / 2)))).mask fun _ => True) := by
-  refine DerivTot.countedStateChainVarSource (stageCounter n)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (iqftRevFamN n σ.2 m))
-    (fun m σ => norm_prodV_eq_one _ (norm_iqftRevFamN n σ.2 m))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) ?_ ?_
-  · exact DerivTot.countedRung_pair_fam (swapReg n) (swapGate n)
-      (fun σ => QFTTriple.ctrl n σ.1) (fun σ => QFTTriple.mir n σ.1)
-      (fun σ hσ => QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2) (fun _ => SWAP)
-      (fun σ => norm_iqftRevFamN n σ.2 σ.1.1)
-      (fun σ => norm_iqftRevFamN n σ.2 (σ.1.1 + 1))
-      (fun σ hσ => by
-        have hne := QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2
-        refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
-        change regLift (D := QubitD n)
-          ⟨QFTTriple.swapReg n σ.1, (Reg.pair _ _ hne).inj⟩
-          (QFTTriple.swapGate n σ.1) =
-          regLift (D := QubitD n)
-            (Reg.pair (QFTTriple.ctrl n σ.1) (QFTTriple.mir n σ.1) hne)
-            (pairGate (D := QubitD n)
-              (QFTTriple.ctrl n σ.1) (QFTTriple.mir n σ.1) hne SWAP)
-        rw [show QFTTriple.swapGate n σ.1 = pairGate (D := QubitD n)
-            (QFTTriple.ctrl n σ.1) (QFTTriple.mir n σ.1) hne SWAP from by
-          simp only [QFTTriple.swapGate]; rw [dif_pos hne]]
-        rfl)
-      (fun σ hσ => by
-        have hk : σ.1.1 < n / 2 := hσ.2
-        have hc : QFTTriple.ctrl n σ.1 = cell n σ.1.1 := rfl
-        have hm : QFTTriple.mir n σ.1 = cell n (n - 1 - σ.1.1) := rfl
-        exact ⟨phaseKet (qftAngle σ.2 σ.1.1),
-          phaseKet (qftAngle σ.2 (n - 1 - σ.1.1)),
-          by rw [hc, hm, iqftRevFamN_left n σ.2 hk, iqftRevFamN_right n σ.2 hk, SWAP_vpair],
-          by rw [hc, hm]; exact iqftRevFamN_step n σ.2 hk⟩)
-  · intro z
-    exact DerivTot.unitary_identityMask (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2.1)).inj
-
 /-- The inverse controlled-phase gate advances the decreasing ladder family. -/
 private theorem iladder_action (σ : Store n) (hk : σ.1.1 < n) (hj : σ.1.2 < σ.1.1) :
     ∃ hinj : Function.Injective (iladReg n σ),
@@ -114,116 +69,6 @@ private theorem iladder_action (σ : Store n) (hk : σ.1.1 < n) (hj : σ.1.2 < �
     rfl]
   exact regLift_cphase_neg_qftLadderFamN n σ.2 hk hj hne
 
-theorem iqftSub_current {φ : Store n → Prop}
-    (hφ : ∀ σ v, φ ((rungCounter n).set σ v) ↔ φ σ)
-    (hk : ∀ σ, φ σ → σ.1.1 < n) :
-    DerivTot
-      ((Assn.ofStateFam (fun σ : Store n =>
-        prodV (QubitD n) (W := univ) (qftStageFam n σ.2 (n - σ.1.1)))
-        (fun σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 (n - σ.1.1)))).mask φ)
-      (iqftSub n)
-      ((Assn.ofStateFam (fun σ : Store n =>
-        prodV (QubitD n) (W := univ) (qftStageMidN n σ.2 (n - 1 - σ.1.1)))
-        (fun σ => norm_prodV_eq_one _
-          (norm_qftStageMidN n σ.2 (n - 1 - σ.1.1)))).mask φ) := by
-    refine DerivTot.countedStateChainVarSource (rungCounter n) hφ (fun _ _ => rfl)
-      (fun m σ => prodV (QubitD n) (W := univ)
-        (qftLadderFamN n σ.2 (n - 1 - σ.1.1) (σ.1.1 - m)))
-      (fun m σ => norm_prodV_eq_one _
-        (norm_qftLadderFamN n σ.2 (n - 1 - σ.1.1) (σ.1.1 - m)))
-      (fun _ _ _ => rfl) ?_ ?_ ?_ ?_
-    · intro σ hσ
-      apply congrArg
-      have hlt := hk σ hσ
-      calc
-        qftLadderFamN n σ.2 (n - 1 - σ.1.1) (σ.1.1 - 0) =
-            qftLadderFamN n σ.2 (n - 1 - σ.1.1) (n - 1 - (n - 1 - σ.1.1)) := by
-          congr 1
-          omega
-        _ = qftStageFam n σ.2 ((n - 1 - σ.1.1) + 1) :=
-          qftLadderFamN_full n σ.2 (by omega)
-        _ = qftStageFam n σ.2 (n - σ.1.1) := by congr 1; omega
-    · intro σ _
-      rw [Nat.sub_self]
-      exact congrArg _ (qftLadderFamN_zero n σ.2 (n - 1 - σ.1.1))
-    · exact DerivTot.countedRung_fam (iladReg n) (iladGate n) _ _
-        fun σ hσ => iladder_action n σ (hk σ hσ.1) hσ.2
-    · intro z
-      exact DerivTot.unitary_identityMask (iladReg n) (iladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (InverseQFTTriple.ictrl_ne_itgt n (σ := σ.1) (hk σ hσ.1) hσ.2.1)).inj
-
-/-- Reverse stages use the QFT stage family at the decreasing index. -/
-theorem iqftIter_deriv :
-    DerivTot
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 n))
-        (fun σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 n))).mask fun _ => True)
-      (iqftIter n)
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 0))
-        (fun σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 0))).mask
-          fun _ => True) := by
-  refine DerivTot.countedStateChainVarSource (stageCounter n)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (qftStageFam n σ.2 (n - m)))
-    (fun m σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 (n - m)))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by rw [Nat.sub_self]) ?_ ?_
-  · refine DerivTot.seq (iqftSub_current n
-      (φ := fun σ => True ∧ σ.1.1 < n) (fun _ _ => Iff.rfl) (fun _ h => h.2)) ?_
-    exact DerivTot.countedRung_single_fam (ihReg n) (ihGate n)
-      (fun σ => InverseQFTTriple.ictrl n σ.1) (fun _ => H)
-      (fun σ => norm_qftStageMidN n σ.2 (n - 1 - σ.1.1))
-      (fun σ => norm_qftStageFam n σ.2 (n - (σ.1.1 + 1)))
-      (fun σ _ => ⟨(Reg.single (InverseQFTTriple.ictrl n σ.1)).inj, rfl⟩)
-      (fun σ hσ => by
-        change Function.update _ (cell n (n - 1 - σ.1.1)) _ = _
-        rw [show n - (σ.1.1 + 1) = n - 1 - σ.1.1 from by omega]
-        exact qftStageMidN_step_H n σ.2 (by have h := hσ.2; omega))
-  · intro z
-    refine DerivTot.seq ?_
-      (DerivTot.unitary_identityMask (ihReg n) (ihGate n) _
-        (fun σ _ => (Reg.single (InverseQFTTriple.ictrl n σ.1)).inj))
-    refine DerivTot.countedIdentityVarSource (rungCounter n)
-      (fun _ _ => Iff.rfl) (fun _ _ => rfl) ?_ ?_
-    · exact DerivTot.unitary_identityMask (iladReg n) (iladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (InverseQFTTriple.ictrl_ne_itgt n (σ := σ.1) hσ.1.2.1 hσ.2)).inj
-    · intro z'
-      exact DerivTot.unitary_identityMask (iladReg n) (iladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (InverseQFTTriple.ictrl_ne_itgt n (σ := σ.1) hσ.1.2.1 hσ.2.1)).inj
-
-/-- The actual stored-x Fourier predicate is transformed into its basis predicate. -/
-theorem iqftRevDeriv :
-    DerivTot (outputAssn n) (iqftRevCir n) (inputAssn n) := by
-  refine DerivTot.seq (DerivTot.conseq ?_ (revCircBack_deriv n) ?_)
-    (DerivTot.conseq (Assn.le_refl' _) (iqftIter_deriv n) ?_)
-  · intro σ
-    simp only [outputAssn, Assn.ofStateFam_op, Assn.mask, if_true]
-    rw [fourierState_eq_prodV n σ.2, iqftRevFamN_zero]
-  · intro σ
-    simp only [Assn.mask, if_true, Assn.ofStateFam_op, iqftRevFamN_half,
-      qftStageFam_full]
-    exact le_rfl
-  · intro σ
-    simp only [inputAssn, basisState, Assn.mask, if_true, Assn.ofStateFam_op,
-      qftStageFam_zero]
-    exact le_rfl
-
-/-- Product-state endpoint form for register-framed reuse in QPE. This is a
-consequence of the stored-input circuit derivation, not an operator shortcut. -/
-theorem iqftProdDeriv :
-    DerivTot
-      (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-        (fun i => phaseKet (qftAngle σ.2 (n - 1 - (i : ℕ)))))
-        (fun _ => norm_prodV_eq_one _ fun _ => norm_phaseKet _))
-      (iqftRevCir n)
-      (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-        (fun i => qbit (σ.2 i)))
-        (fun _ => norm_prodV_eq_one _ fun _ => norm_qbit _)) := by
-  refine DerivTot.conseq ?_ (iqftRevDeriv n) (fun _ => le_rfl)
-  intro σ
-  simp only [outputAssn, Assn.ofStateFam_op]
-  rw [fourierState_eq_prodV n σ.2]
-
 omit [NeZero n] in
 /-- Freezing the stored array recovers the old inverse Fourier precondition. -/
 theorem input_specialize (c : ℕ × ℕ) (x : Fin n → Bool) :
@@ -240,15 +85,11 @@ theorem output_specialize (c : ℕ × ℕ) (x : Fin n → Bool) :
         (norm_prodV_eq_one _ fun _ => norm_qbit _)).op c :=
   QFTClassicalTriple.input_specialize n c x
 
-/-- Total semantic correctness follows from source-rule soundness. -/
-theorem iqftRevValid : validTot (outputAssn n) (iqftRevCir n) (inputAssn n) :=
-  (iqftRevDeriv n).sound
-
 omit [NeZero n] in
 /-- The Fourier precondition has expectation one on a normalized input at every store. -/
 theorem input_nonvacuous (σ : Store n) :
     expectE (outputAssn n).op ⟨σ, PDensity.pure (fourierState n σ.2)⟩ = 1 := by
-  rw [expectE_pure]
+  rw [outputAssn_eq, expectE_pure]
   change ENNReal.ofReal (⟪fourierState n σ.2,
     (outerLM (fourierState n σ.2) (fourierState n σ.2)) (fourierState n σ.2)⟫.re) = 1
   rw [outerLM_apply]
@@ -257,31 +98,59 @@ theorem input_nonvacuous (σ : Store n) :
 end Qhl.InverseQFTClassicalTriple
 
 namespace Qhl.InverseQFTClassicalSource
-open Finset QFTClassicalTriple InverseQFTClassicalTriple
+open Finset QFTClassicalTriple InverseQFTClassicalTriple Syntax
 variable (n : ℕ) [NeZero n]
 
-/-- The backward reversal reads the stored array in its invariant. -/
-theorem revCircBack_deriv :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (iqftRevFamN n σ.2 0))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_iqftRevFamN n σ.2 0))) fun _ => True)
-      (revCirc n)
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (iqftRevFamN n σ.2 (n / 2)))
-        (fun σ : Store n =>
-          norm_prodV_eq_one _ (norm_iqftRevFamN n σ.2 (n / 2)))) fun _ => True) := by
-  refine SourceDerivTot.countedStateChainVar (stageCounter n) (fun _ => n / 2) (fun _ => True)
+noncomputable abbrev reversalFormula (k : Store n → ℕ) :=
+  ambientProductFormula (fun s => iqftRevFamN n s.2 (k s))
+noncomputable abbrev stageFormula (k : Store n → ℕ) :=
+  ambientProductFormula (fun s => qftStageFam n s.2 (k s))
+noncomputable abbrev middleFormula (k : Store n → ℕ) :=
+  ambientProductFormula (fun s => qftStageMidN n s.2 (k s))
+noncomputable abbrev inputFormula := (QFTClassicalTriple.outputAssertion n .truth).quantum
+noncomputable abbrev outputFormula := (QFTClassicalTriple.inputAssertion n .truth).quantum
+
+/-- Complete assertions retain the stored-input predicate and its classical condition. -/
+noncomputable abbrev reversalAssertion (k : Store n → ℕ)
+    (φ : ClassicalFormula (Store n) (QubitD n)) : AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, reversalFormula n k⟩
+
+noncomputable abbrev stageAssertion (k : Store n → ℕ)
+    (φ : ClassicalFormula (Store n) (QubitD n)) : AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, stageFormula n k⟩
+
+noncomputable abbrev middleAssertion (k : Store n → ℕ)
+    (φ : ClassicalFormula (Store n) (QubitD n)) : AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, middleFormula n k⟩
+
+noncomputable abbrev inputAssertion (φ : ClassicalFormula (Store n) (QubitD n)) :
+    AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, inputFormula n⟩
+
+noncomputable abbrev outputAssertion (φ : ClassicalFormula (Store n) (QubitD n)) :
+    AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, outputFormula n⟩
+
+def stageGuard : ClassicalFormula (Store n) (QubitD n) :=
+  .and .truth (.relation "stage < width" (fun k : ℕ => k < n)
+    (.parameter "stage" (fun s => s.1.1)))
+
+theorem revCircBack_formula :
+    TotDerivable (reversalAssertion n (fun _ => 0) .truth).toSource
+      (revCirc n) (reversalAssertion n (fun _ => n/2) .truth).toSource := by
+  apply productLoop (stageCounter n) (fun _ => n/2) .truth
     (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (iqftRevFamN n σ.2 m))
-    (fun m σ => norm_prodV_eq_one _ (norm_iqftRevFamN n σ.2 m))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) ?_ ?_
-  · exact SourceDerivTot.countedRung_pair_fam (swapReg n) (swapGate n)
+    (fun k s => iqftRevFamN n s.2 k) (fun k s => norm_iqftRevFamN n s.2 k)
+    (fun _ _ _ => rfl) (.unitary 2 (swapReg n) (swapGate n))
+  · exact productPair (swapReg n) (swapGate n)
+      (φ := .and .truth (ClassicalFormula.counterBelow (stageCounter n) (fun _ => n/2)))
       (fun σ => QFTTriple.ctrl n σ.1) (fun σ => QFTTriple.mir n σ.1)
-      (fun σ hσ => QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2) (fun _ => SWAP)
-      (fun σ => norm_iqftRevFamN n σ.2 σ.1.1)
+      (fun σ hσ => by
+        simp only [ClassicalFormula.counterBelow, ClassicalFormula.eval, ClassicalTerm.eval] at hσ
+        exact QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2) (fun _ => SWAP)
       (fun σ => norm_iqftRevFamN n σ.2 (σ.1.1 + 1))
       (fun σ hσ => by
+        simp only [ClassicalFormula.counterBelow, ClassicalFormula.eval, ClassicalTerm.eval] at hσ
         have hne := QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2
         refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
         change regLift (D := QubitD n)
@@ -301,128 +170,128 @@ theorem revCircBack_deriv :
         have hm : QFTTriple.mir n σ.1 = cell n (n - 1 - σ.1.1) := rfl
         exact ⟨phaseKet (qftAngle σ.2 σ.1.1),
           phaseKet (qftAngle σ.2 (n - 1 - σ.1.1)),
-          by rw [hc, hm, iqftRevFamN_left n σ.2 hk, iqftRevFamN_right n σ.2 hk, SWAP_vpair],
+          by
+            change (SWAP : EuclideanSpace ℂ (Bool × Bool) →ₗ[ℂ]
+              EuclideanSpace ℂ (Bool × Bool))
+              (vpair (iqftRevFamN n σ.2 σ.1.1 (QFTTriple.ctrl n σ.1))
+                (iqftRevFamN n σ.2 σ.1.1 (QFTTriple.mir n σ.1))) = _
+            rw [hc, hm, iqftRevFamN_left n σ.2 hk, iqftRevFamN_right n σ.2 hk, SWAP_vpair],
           by rw [hc, hm]; exact iqftRevFamN_step n σ.2 hk⟩)
-  · intro z
-    exact SourceDerivTot.unitary_identity (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2.1)).inj
+  · trivial
 
-theorem iqftSub_current {φ : Store n → Prop}
-    (hφ : ∀ σ v, φ ((rungCounter n).set σ v) ↔ φ σ)
-    (hk : ∀ σ, φ σ → σ.1.1 < n) :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n =>
-        prodV (QubitD n) (W := univ) (qftStageFam n σ.2 (n - σ.1.1)))
-        (fun σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 (n - σ.1.1)))) φ)
-      (iqftSub n)
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n =>
-        prodV (QubitD n) (W := univ) (qftStageMidN n σ.2 (n - 1 - σ.1.1)))
-        (fun σ => norm_prodV_eq_one _
-          (norm_qftStageMidN n σ.2 (n - 1 - σ.1.1)))) φ) := by
-    refine SourceDerivTot.countedStateChainVar (rungCounter n)
-      (fun σ => σ.1.1) φ hφ (fun _ _ => rfl)
-      (fun m σ => prodV (QubitD n) (W := univ)
-        (qftLadderFamN n σ.2 (n - 1 - σ.1.1) (σ.1.1 - m)))
-      (fun m σ => norm_prodV_eq_one _
-        (norm_qftLadderFamN n σ.2 (n - 1 - σ.1.1) (σ.1.1 - m)))
-      (fun _ _ _ => rfl) ?_ ?_ ?_ ?_
-    · intro σ hσ
-      apply congrArg
-      have hlt := hk σ hσ
-      calc
-        qftLadderFamN n σ.2 (n - 1 - σ.1.1) (σ.1.1 - 0) =
-            qftLadderFamN n σ.2 (n - 1 - σ.1.1) (n - 1 - (n - 1 - σ.1.1)) := by
-          congr 1
-          omega
-        _ = qftStageFam n σ.2 ((n - 1 - σ.1.1) + 1) :=
-          qftLadderFamN_full n σ.2 (by omega)
-        _ = qftStageFam n σ.2 (n - σ.1.1) := by congr 1; omega
-    · intro σ _
-      rw [Nat.sub_self]
-      exact congrArg _ (qftLadderFamN_zero n σ.2 (n - 1 - σ.1.1))
-    · exact SourceDerivTot.countedRung_fam (iladReg n) (iladGate n) _ _
-        fun σ hσ => iladder_action n σ (hk σ hσ.1) hσ.2
-    · intro z
-      exact SourceDerivTot.unitary_identity (iladReg n) (iladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (InverseQFTTriple.ictrl_ne_itgt n (σ := σ.1) (hk σ hσ.1) hσ.2.1)).inj
+theorem iqftSub_formula {φ : ClassicalFormula (Store n) (QubitD n)}
+    (hφ : ∀ σ v, φ.eval ((rungCounter n).set σ v) ↔ φ.eval σ)
+    (hk : ∀ σ, φ.eval σ → σ.1.1 < n) :
+    TotDerivable (stageAssertion n (fun s => n-s.1.1) φ).toSource
+      (iqftSub n) (middleAssertion n (fun s => n-1-s.1.1) φ).toSource := by
+  refine .conseqDomain ?_
+    (productLoop (rungCounter n) (fun s => s.1.1) φ hφ (fun _ _ => rfl)
+      (fun k s => qftLadderFamN n s.2 (n-1-s.1.1) (s.1.1-k))
+      (fun k s => norm_qftLadderFamN n s.2 (n-1-s.1.1) (s.1.1-k))
+      (fun _ _ _ => rfl) (.unitary 2 (iladReg n) (iladGate n)) ?_ (by trivial)) ?_
+  · apply productConsequence (D := QubitD n)
+      (fun s : Store n => qftStageFam n s.2 (n-s.1.1))
+      (fun s : Store n => qftLadderFamN n s.2 (n-1-s.1.1) (s.1.1-0))
+      (fun s => norm_qftLadderFamN n s.2 (n-1-s.1.1) (s.1.1-0)) _ _ (fun _ h => h)
+    intro s hs
+    apply congrArg (prodV (QubitD n) (W := univ))
+    have hlt := hk s hs
+    symm
+    calc
+      qftLadderFamN n s.2 (n-1-s.1.1) (s.1.1-0) =
+          qftLadderFamN n s.2 (n-1-s.1.1) (n-1-(n-1-s.1.1)) := by congr 1; omega
+      _ = qftStageFam n s.2 ((n-1-s.1.1)+1) := qftLadderFamN_full n s.2 (by omega)
+      _ = qftStageFam n s.2 (n-s.1.1) := by congr 1; omega
+  · exact productUnitary (iladReg n) (iladGate n)
+      (φ := .and φ (ClassicalFormula.counterBelow (rungCounter n) (fun s => s.1.1)))
+      (fun s => norm_qftLadderFamN n s.2 (n-1-s.1.1) (s.1.1-(s.1.2+1)))
+      (fun s h => iladder_action n s (hk s h.1) h.2)
+  · apply productConsequence (D := QubitD n)
+      (fun s : Store n => qftLadderFamN n s.2 (n-1-s.1.1) (s.1.1-s.1.1))
+      (fun s : Store n => qftStageMidN n s.2 (n-1-s.1.1)) (fun s => norm_qftStageMidN n s.2 (n-1-s.1.1))
+      _ _ (fun _ h => h)
+    intro s _
+    rw [Nat.sub_self, qftLadderFamN_zero]
 
-/-- Reverse stages use the QFT stage family at the decreasing index. -/
-theorem iqftIter_deriv :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 n))
-        (fun σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 n))) fun _ => True)
-      (iqftIter n)
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 0))
-        (fun σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 0))) fun _ => True) := by
-  refine SourceDerivTot.countedStateChainVar (stageCounter n) (fun _ => n) (fun _ => True)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (qftStageFam n σ.2 (n - m)))
-    (fun m σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 (n - m)))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by rw [Nat.sub_self]) ?_ ?_
-  · refine SourceDerivTot.seq (iqftSub_current n
-      (φ := fun σ => True ∧ σ.1.1 < n) (fun _ _ => Iff.rfl) (fun _ h => h.2)) ?_
-    exact SourceDerivTot.countedRung_single_fam (ihReg n) (ihGate n)
-      (fun σ => InverseQFTTriple.ictrl n σ.1) (fun _ => H)
-      (fun σ => norm_qftStageMidN n σ.2 (n - 1 - σ.1.1))
-      (fun σ => norm_qftStageFam n σ.2 (n - (σ.1.1 + 1)))
-      (fun σ _ => ⟨(Reg.single (InverseQFTTriple.ictrl n σ.1)).inj, rfl⟩)
-      (fun σ hσ => by
-        change Function.update _ (cell n (n - 1 - σ.1.1)) _ = _
-        rw [show n - (σ.1.1 + 1) = n - 1 - σ.1.1 from by omega]
-        exact qftStageMidN_step_H n σ.2 (by have h := hσ.2; omega))
-  · intro z
-    refine SourceDerivTot.seq ?_
-      (SourceDerivTot.unitary_identity (ihReg n) (ihGate n) _
-        (fun σ _ => (Reg.single (InverseQFTTriple.ictrl n σ.1)).inj))
-    refine SourceDerivTot.countedIdentity (rungCounter n) (fun σ => σ.1.1) _
-      (fun _ _ => Iff.rfl) (fun _ _ => rfl) _ ?_ ?_
-    · exact SourceDerivTot.unitary_identity (iladReg n) (iladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (InverseQFTTriple.ictrl_ne_itgt n (σ := σ.1) hσ.1.2.1 hσ.2)).inj
-    · intro z'
-      exact SourceDerivTot.unitary_identity (iladReg n) (iladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (InverseQFTTriple.ictrl_ne_itgt n (σ := σ.1) hσ.1.2.1 hσ.2.1)).inj
+theorem iqftIter_formula :
+    TotDerivable (stageAssertion n (fun _ => n) .truth).toSource
+      (iqftIter n) (stageAssertion n (fun _ => 0) .truth).toSource := by
+  have h : TotDerivable
+      ((ambientProductFormula (fun s : Store n => qftStageFam n s.2 (n-0))).toSource
+        (fun _ => True)) (iqftIter n)
+      ((ambientProductFormula (fun s : Store n => qftStageFam n s.2 (n-n))).toSource
+        (fun _ => True)) := by
+    apply productLoop (stageCounter n) (fun _ => n) .truth
+      (fun _ _ => Iff.rfl) (fun _ _ => rfl)
+      (fun k s => qftStageFam n s.2 (n-k)) (fun k s => norm_qftStageFam n s.2 (n-k))
+      (fun _ _ _ => rfl) ((iqftSub n).seq (.unitary 1 (ihReg n) (ihGate n)))
+    · refine .seq (iqftSub_formula n (φ := stageGuard n)
+        (fun _ _ => Iff.rfl) (fun _ h => h.2)) ?_
+      exact productSingle (ihReg n) (ihGate n) (φ := stageGuard n)
+        (fun σ => InverseQFTTriple.ictrl n σ.1) (fun _ => H)
+        (fun σ => norm_qftStageFam n σ.2 (n - (σ.1.1 + 1)))
+        (fun σ _ => ⟨(Reg.single (InverseQFTTriple.ictrl n σ.1)).inj, rfl⟩)
+        (fun σ hσ => by
+          change Function.update (qftStageMidN n σ.2 (n - 1 - σ.1.1))
+            (cell n (n - 1 - σ.1.1)) _ = qftStageFam n σ.2 (n - (σ.1.1 + 1))
+          rw [show n - (σ.1.1 + 1) = n - 1 - σ.1.1 from by omega]
+          exact qftStageMidN_step_H n σ.2 (by have hk : σ.1.1 < n := hσ.2; omega))
+    · simp [Prog.PreservesParameters, iqftSub, countedProg, CounterLens.fst, CounterLens.snd,
+        stageCounter, rungCounter, CounterLens.pullbackFst, CounterLens.pullback, StoreLens.fst,
+        Function.comp_def]
+  change TotDerivable ((stageFormula n (fun _ => n)).toSource (fun _ => True))
+    (iqftIter n) ((stageFormula n (fun _ => 0)).toSource (fun _ => True))
+  simpa only [Nat.sub_zero, Nat.sub_self] using h
 
-theorem iqftRevDeriv : SourceDerivTot
-    (SourceAssertion.ofAssn (outputAssn n) (fun _ => True)) (iqftRevCir n)
-    (SourceAssertion.ofAssn (inputAssn n) (fun _ => True)) := by
-  refine SourceDerivTot.seq (SourceDerivTot.conseq ?_ (revCircBack_deriv n) ?_)
-    (SourceDerivTot.conseq (SourceAssertion.entails_refl _) (iqftIter_deriv n) ?_)
-  · apply SourceAssertion.entails_ofAssn
-    · intro _ h; exact h
-    · intro σ _
-      simp only [outputAssn, Assn.ofStateFam_op]
-      rw [fourierState_eq_prodV n σ.2, iqftRevFamN_zero]
-  · apply SourceAssertion.entails_ofAssn
-    · intro _ h; exact h
-    · intro σ _
-      simp only [Assn.ofStateFam_op, iqftRevFamN_half, qftStageFam_full]
-      exact le_rfl
-  · apply SourceAssertion.entails_ofAssn
-    · intro _ h; exact h
-    · intro σ _
-      simp only [inputAssn, basisState, Assn.ofStateFam_op, qftStageFam_zero]
-      exact le_rfl
+/-- The inverse circuit reads the stored witness in its closed product cuts. -/
+theorem iqftRevFormulaDeriv :
+    TotDerivable (inputAssertion n .truth).toSource (iqftRevCir n)
+      (outputAssertion n .truth).toSource := by
+  refine .seq (.conseqDomain ?_ (revCircBack_formula n) ?_)
+    (.conseqDomain (CQAssertion.domainEntails_refl _) (iqftIter_formula n) ?_)
+  · apply productConsequence (D := QubitD n)
+      (fun s : Store n => fun i : Fin n => phaseKet (qftAngle s.2 (n-1-(i : ℕ))))
+      (fun s : Store n => iqftRevFamN n s.2 0) (fun s => norm_iqftRevFamN n s.2 0)
+      _ _ (fun _ _ => trivial)
+    intro s _
+    rw [iqftRevFamN_zero]
+  · apply productConsequence (D := QubitD n)
+      (fun s : Store n => iqftRevFamN n s.2 (n/2))
+      (fun s : Store n => qftStageFam n s.2 n) (fun s => norm_qftStageFam n s.2 n)
+      _ _ (fun _ _ => trivial)
+    intro s _
+    rw [iqftRevFamN_half, qftStageFam_full]
+  · apply productConsequence (D := QubitD n)
+      (fun s : Store n => qftStageFam n s.2 0)
+      (fun s : Store n => fun i => qbit (s.2 i)) (fun _ _ => norm_qbit _) _ _ (fun _ _ => trivial)
+    intro s _
+    rw [qftStageFam_zero]
+
+theorem inputFormula_source (φ : Store n → Prop) :
+    (inputFormula n).toSource φ = CQAssertion.ofAssn (outputAssn n) φ :=
+  QuantumPredicate.toSource_eq_of_eval _
+    (defined_ambientProductFormula _ (fun _ _ => norm_phaseKet _)) _ (fun _ => rfl) φ
+
+theorem outputFormula_source (φ : Store n → Prop) :
+    (outputFormula n).toSource φ = CQAssertion.ofAssn (inputAssn n) φ :=
+  QuantumPredicate.toSource_eq_of_eval _
+    (defined_ambientProductFormula _ (fun _ _ => norm_qbit _)) _
+    (fun _ => rfl) φ
+
+theorem iqftRevDeriv : TotDerivable
+    (CQAssertion.ofAssn (outputAssn n) (fun _ => True)) (iqftRevCir n)
+    (CQAssertion.ofAssn (inputAssn n) (fun _ => True)) := by
+  have h := iqftRevFormulaDeriv n
+  change TotDerivable ((inputFormula n).toSource (fun _ => True)) (iqftRevCir n)
+    ((outputFormula n).toSource (fun _ => True)) at h
+  rw [inputFormula_source, outputFormula_source] at h
+  exact h
 
 theorem iqftRevValid : validTot (outputAssn n) (iqftRevCir n) (inputAssn n) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using (iqftRevDeriv n).sound
-/-- Product-state form used when placing the verified inverse circuit in QPE. -/
-theorem iqftProdDeriv : SourceDerivTot
-    (SourceAssertion.ofAssn
-      (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-        (fun i => phaseKet (qftAngle σ.2 (n - 1 - (i : ℕ)))))
-        (fun _ => norm_prodV_eq_one _ fun _ => norm_phaseKet _)) (fun _ => True))
-    (iqftRevCir n)
-    (SourceAssertion.ofAssn
-      (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-        (fun i => qbit (σ.2 i)))
-        (fun _ => norm_prodV_eq_one _ fun _ => norm_qbit _)) (fun _ => True)) := by
-  refine SourceDerivTot.conseq ?_ (iqftRevDeriv n) (SourceAssertion.entails_refl _)
-  apply SourceAssertion.entails_ofAssn
-  · intro _ h; exact h
-  · intro σ _
-    simp only [outputAssn, Assn.ofStateFam_op]
-    rw [fourierState_eq_prodV n σ.2]
+  simpa only [CQAssertion.toAssn_ofAssn_true] using (iqftRevDeriv n).sound
 
 end Qhl.InverseQFTClassicalSource
+
+
+
+#print axioms Qhl.InverseQFTClassicalSource.iqftRevDeriv

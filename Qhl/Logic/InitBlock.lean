@@ -1,6 +1,6 @@
 import Qhl.Logic.PreCompute
 import Qhl.Logic.AncillaEmbed
-import Qhl.Logic.Rules
+import Qhl.Logic.Soundness
 
 /-!
 # The initialisation transformer on an ancilla block, as a system-operator lift
@@ -13,9 +13,9 @@ ancilla block.  This file supplies the generic pieces of that computation, on
 a **sum world** `L₁ ⊕ L₂` of qubit cells (`L₁` the system block, `L₂` the
 ancilla block):
 
-* §1 — the `wp`-fold *rules*: `DerivTot.forProg_foldr` (a `for` fold is
+* §1 — the `wp`-fold *rules*: `validTot.forProg_foldr` (a `for` fold is
   derivable from any per-iteration backward transformer) and its unitary-leaf
-  instance `DerivTot.forProg_unitaryPre`; the const-register displays
+  instance `validTot.forProg_unitaryPre`; the const-register displays
   `Assn.unitaryPre_const_op` / `foldr_unitaryPre_const_op` and the abstract
   fold display `foldr_op_conj`.
 * §2 — Löwner-order helpers: `real_smul_le_real_smul` and the rectangular
@@ -54,24 +54,24 @@ variable {σT : Type*}
 if `{T i B} C i {B}` is derivable for every index and every postcondition,
 then the fold of `T` over the index list is a derivable precondition of the
 `for` loop.  Pure (R-Seq) + (Ax-Ski) glue; the induction lives here. -/
-theorem DerivTot.forProg_foldr {ι : Type*} (l : List ι) (C : ι → Prog σT D)
+theorem validTot.forProg_foldr {ι : Type*} (l : List ι) (C : ι → Prog σT D)
     (T : ι → Assn σT D → Assn σT D)
-    (h : ∀ i (B : Assn σT D), DerivTot (T i B) (C i) B) (B : Assn σT D) :
-    DerivTot (l.foldr T B) (Qhl.forProg l C) B := by
+    (h : ∀ i (B : Assn σT D), validTot (T i B) (C i) B) (B : Assn σT D) :
+    validTot (l.foldr T B) (Qhl.forProg l C) B := by
   induction l with
-  | nil => exact DerivTot.skip B
-  | cons i t ih => exact DerivTot.seq (h i (t.foldr T B)) ih
+  | nil => exact validTot_skip B
+  | cons i t ih => exact validTot_seq (h i (t.foldr T B)) ih
 
-/-- The unitary-leaf instance of `DerivTot.forProg_foldr`: a `for` fold of
+/-- The unitary-leaf instance of `validTot.forProg_foldr`: a `for` fold of
 unitary steps at constant registers, with the folded (Ax-Uni) transformer as
 precondition. -/
-theorem DerivTot.forProg_unitaryPre {ι : Type*} (l : List ι) (k : ι → ℕ)
+theorem validTot.forProg_unitaryPre {ι : Type*} (l : List ι) (k : ι → ℕ)
     (r : ∀ i, Reg L (k i)) (U : ∀ i (_ : σT), UnitaryOp (TSpace D (r i).toFun))
     (B : Assn σT D) :
-    DerivTot
+    validTot
       (l.foldr (fun i A => A.unitaryPre (RegExpr.const (r i)) (U i)) B)
       (Qhl.forProg l fun i => Prog.unitary (k i) (RegExpr.const (r i)) (U i)) B :=
-  DerivTot.forProg_foldr l _ _ (fun i B => DerivTot.unitary (RegExpr.const (r i)) (U i) B) B
+  validTot.forProg_foldr l _ _ (fun i B => validTot_unitary (RegExpr.const (r i)) (U i) B) B
 
 /-- The (Ax-Uni) transformer at a constant register, displayed as a
 conjugation by the lifted gate (the `Dist` side condition is discharged by

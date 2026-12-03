@@ -8,10 +8,10 @@ variable {L : Type*} [Fintype L] [DecidableEq L]
 variable {D : L → Type*} [∀ i, Fintype (D i)] [∀ i, DecidableEq (D i)]
 variable [∀ i, Inhabited (D i)] {σT : Type*}
 
-namespace SourceAssertion
+namespace CQAssertion
 
 /-- Source initialization agrees with the semantic initialization precondition. -/
-theorem initPreSource_toAssn (A : SourceAssertion σT D) (S : σT → Finset L) :
+theorem initPreSource_toAssn (A : CQAssertion σT D) (S : σT → Finset L) :
     (A.initPreSource S).toAssn = A.toAssn.initPre S := by
   apply Assn.ext
   funext σ
@@ -29,7 +29,7 @@ theorem initPreSource_toAssn (A : SourceAssertion σT D) (S : σT → Finset L) 
       map_zero]
 
 /-- Source unitary agrees with the semantic unitary precondition. -/
-theorem unitaryPreSource_toAssn (A : SourceAssertion σT D) {k : ℕ}
+theorem unitaryPreSource_toAssn (A : CQAssertion σT D) {k : ℕ}
     (r : RegExpr σT L k) (U : ∀ σ, UnitaryOp (TSpace D (r σ))) :
     (A.unitaryPreSource r U).toAssn = A.toAssn.unitaryPre r U := by
   apply Assn.ext
@@ -43,7 +43,7 @@ theorem unitaryPreSource_toAssn (A : SourceAssertion σT D) {k : ℕ}
   · simp [toAssn, unitaryPreSource, Assn.unitaryPre, Assn.mask, hc]
 
 /-- Source conditionals agree with the semantic guard. -/
-theorem cond_toAssn (A : SourceAssertion σT D) (b : σT → Bool) :
+theorem cond_toAssn (A : CQAssertion σT D) (b : σT → Bool) :
     Assn.guard b
       (A.withClassical fun σ => A.classical σ ∧ b σ = true).toAssn
       (A.withClassical fun σ => A.classical σ ∧ b σ = false).toAssn =
@@ -59,121 +59,90 @@ theorem cond_toAssn (A : SourceAssertion σT D) (b : σT → Bool) :
     simp only [toAssn, withClassical, Assn.mask]
     simp [hb]
 
-end SourceAssertion
+/-- The all-outcome source precondition lies below the semantic measurement
+transformer while retaining every operand's definedness. -/
+private theorem measureAll_valid (A : CQAssertion σT D) {m k : Nat}
+    (r : RegExpr σT L k) (M : ∀ s, QMeasure m (TSpace D (r s)))
+    (x : SourceVariable σT (Fin m)) :
+    validTot (A.measureAllPreSource r M x.set).toAssn
+      (.measure m k r M x.set) A.toAssn :=
+  validTot_conseq (A.measureAllPreSource_le r M x.set)
+    (validTot_measure r M x.set A.toAssn) (Assn.le_refl' _)
+
+end CQAssertion
 
 /-- Every source partial derivation is semantically valid. -/
-theorem SourceDerivPar.sound {A B : SourceAssertion σT D} {P : Prog σT D}
-    (h : SourceDerivPar A P B) : validPar A.toAssn P B.toAssn := by
+theorem ParDerivable.sound {A B : CQAssertion σT D} {P : Prog σT D}
+    (h : ParDerivable A P B) : validPar A.toAssn P B.toAssn := by
   induction h with
   | skip A => exact (validTot_skip A.toAssn).validPar
   | assign f A =>
-      rw [SourceAssertion.toAssn_subst]
+      rw [CQAssertion.toAssn_subst]
       exact (validTot_assign f A.toAssn).validPar
   | initProg S A =>
-      rw [SourceAssertion.initPreSource_toAssn]
+      rw [CQAssertion.initPreSource_toAssn]
       exact (validTot_init S A.toAssn).validPar
   | unitary r U A =>
-      rw [SourceAssertion.unitaryPreSource_toAssn]
+      rw [CQAssertion.unitaryPreSource_toAssn]
       exact (validTot_unitary r U A.toAssn).validPar
-  | measureAll r M x A =>
-      exact (DerivPar.conseq (SourceAssertion.measureAllPreSource_le A r M x.set)
-        (.measure r M x.set A.toAssn) (fun _ => le_rfl)).sound
+  | measureAll r M x A => exact (CQAssertion.measureAll_valid A r M x).validPar
   | mask b h ih =>
-      rw [SourceAssertion.quantumMask_toAssn] at ih
+      rw [CQAssertion.quantumMask_toAssn] at ih
       exact ih
   | seq h₁ h₂ ih₁ ih₂ => exact validPar_seq ih₁ ih₂
   | cond b h₁ h₀ ih₁ ih₀ =>
-      rw [← SourceAssertion.cond_toAssn]
+      rw [← CQAssertion.cond_toAssn]
       exact validPar_cond ih₁ ih₀
   | whileLoop b h ih =>
-      rw [SourceAssertion.guard_toAssn, SourceAssertion.toAssn_eq_nested_mask] at ih
-      rw [SourceAssertion.toAssn_eq_nested_mask, SourceAssertion.exit_toAssn]
+      rw [CQAssertion.guard_toAssn, CQAssertion.toAssn_eq_nested_mask] at ih
+      rw [CQAssertion.toAssn_eq_nested_mask, CQAssertion.exit_toAssn]
       exact validPar_while ih
-  | conseq hA h hB ih =>
-      exact validPar_sourceConseq hA ih hB
+  | conseqDomain hA h hB ih =>
+      exact validPar_conseq (CQAssertion.domainEntails_toAssn_le hA) ih
+        (CQAssertion.domainEntails_toAssn_le hB)
   | accum2 φ ψ A B K hK P hframe hdom hcomp ih =>
-      exact SourceAssertion.validPar_kraus φ ψ A B K hK P hframe
+      exact CQAssertion.validPar_krausSubnormalized φ ψ A B K hK P hframe
         (fun σ hψ i j => ⟨fun _ => hdom σ hψ j, fun _ => hdom σ hψ i⟩) ih
   | accum1 φ ψ A B K J hK hJ P hframe hexcl hdom hcomp ih =>
-      exact SourceAssertion.validPar_accumOne φ ψ A B K J hK hJ P
+      exact CQAssertion.validPar_accumOne φ ψ A B K J hK hJ P
         hframe hexcl hdom ih
-  | accum2Domain φ ψ A B K hK P hframe d hd hdom hcomp ih =>
-      exact SourceAssertion.validPar_kraus_onDomain φ ψ A B K hK P hframe d hd
-        (fun σ hψ i j => ⟨fun _ => hdom σ hψ j, fun _ => hdom σ hψ i⟩) ih
-  | accum1Domain φ ψ A B K J hK hJ P hframe d hd hexcl hdom hcomp ih =>
-      exact SourceAssertion.validPar_accumOne_onDomain φ ψ A B K J hK hJ P hframe
-        d hd hexcl hdom ih
-  | convex1 φ ψ A B p hp P hexcl hcomp ih =>
-      exact SourceAssertion.validPar_convex1 φ ψ A B p hp P hexcl ih
-  | convex2 φ ψ A B p hp P hdom hcomp ih =>
-      exact SourceAssertion.validPar_convex2 φ ψ A B p hp P hdom ih
 
 /-- Every source total derivation is semantically valid. -/
-theorem SourceDerivTot.sound {A B : SourceAssertion σT D} {P : Prog σT D}
-    (h : SourceDerivTot A P B) : validTot A.toAssn P B.toAssn := by
+theorem TotDerivable.sound {A B : CQAssertion σT D} {P : Prog σT D}
+    (h : TotDerivable A P B) : validTot A.toAssn P B.toAssn := by
   induction h with
   | skip A => exact validTot_skip A.toAssn
   | assign f A =>
-      rw [SourceAssertion.toAssn_subst]
+      rw [CQAssertion.toAssn_subst]
       exact validTot_assign f A.toAssn
   | initProg S A =>
-      rw [SourceAssertion.initPreSource_toAssn]
+      rw [CQAssertion.initPreSource_toAssn]
       exact validTot_init S A.toAssn
   | unitary r U A =>
-      rw [SourceAssertion.unitaryPreSource_toAssn]
+      rw [CQAssertion.unitaryPreSource_toAssn]
       exact validTot_unitary r U A.toAssn
-  | measureAll r M x A =>
-      exact (DerivTot.conseq (SourceAssertion.measureAllPreSource_le A r M x.set)
-        (.measure r M x.set A.toAssn) (fun _ => le_rfl)).sound
+  | measureAll r M x A => exact (CQAssertion.measureAll_valid A r M x)
   | mask b h ih =>
-      rw [SourceAssertion.quantumMask_toAssn] at ih
+      rw [CQAssertion.quantumMask_toAssn] at ih
       exact ih
   | seq h₁ h₂ ih₁ ih₂ => exact validTot_seq ih₁ ih₂
   | cond b h₁ h₀ ih₁ ih₀ =>
-      rw [← SourceAssertion.cond_toAssn]
+      rw [← CQAssertion.cond_toAssn]
       exact validTot_cond ih₁ ih₀
-  | whileLoop b t hbound hInv hRank ihInv ihRank =>
-      rw [SourceAssertion.guard_toAssn, SourceAssertion.toAssn_eq_nested_mask] at ihInv
-      rw [SourceAssertion.toAssn_eq_nested_mask, SourceAssertion.exit_toAssn]
-      exact validTot_while_source t hbound ihInv (fun z => by
-        simpa only [SourceAssertion.identity_toAssn] using ihRank z)
-  | whileLoopGhost b t hbound hInv hRank ihInv ihRank =>
-      exact validTot_sourceWhile_ghost t hbound ihInv ihRank
-  | conseq hA h hB ih =>
-      exact validTot_sourceConseq hA ih hB
-  | accum2 φ ψ A B K hK P hframe hdom hcomp ih =>
-      exact SourceAssertion.validTot_kraus φ ψ A B K hK P hframe
+  | whileLoop b t hbound hBody ihBody =>
+      exact validTot_sourceWhileMerged_ghost t hbound ihBody
+  | conseqDomain hA h hB ih =>
+      exact validTot_conseq (CQAssertion.domainEntails_toAssn_le hA) ih
+        (CQAssertion.domainEntails_toAssn_le hB)
+  | accum2Sub φ ψ A B K hK P hframe hdom hcomp ih =>
+      exact CQAssertion.validTot_kraus φ ψ A B K hK P hframe
         (fun σ hψ i j => ⟨fun _ => hdom σ hψ j, fun _ => hdom σ hψ i⟩) ih
   | accum1 φ ψ A B K J hK hJ P hframe hexcl hdom hcomp ih =>
-      exact SourceAssertion.validTot_accumOne φ ψ A B K J hK hJ P
+      exact CQAssertion.validTot_accumOne φ ψ A B K J (fun s => (hK s).le) hJ P
         hframe hexcl hdom ih
-  | accum2Domain φ ψ A B K hK P hframe d hd hdom hcomp ih =>
-      exact SourceAssertion.validTot_kraus_onDomain φ ψ A B K hK P hframe d hd
-        (fun σ hψ i j => ⟨fun _ => hdom σ hψ j, fun _ => hdom σ hψ i⟩) ih
-  | accum1Domain φ ψ A B K J hK hJ P hframe d hd hexcl hdom hcomp ih =>
-      exact SourceAssertion.validTot_accumOne_onDomain φ ψ A B K J hK hJ P hframe
-        d hd hexcl hdom ih
-  | convex1 φ ψ A B p hp P hexcl hcomp ih =>
-      exact SourceAssertion.validTot_convex1 φ ψ A B p hp P hexcl ih
-  | convex2 φ ψ A B p hp P hdom hcomp ih =>
-      exact SourceAssertion.validTot_convex2 φ ψ A B p hp P hdom ih
 
-/-- The source derivation rank premises imply validity of the genuine ghost program. -/
-theorem SourceDerivTot.rankGhost_sound (A : SourceAssertion σT D)
-    (b : σT → Bool) (t : σT → Int) (P : Prog σT D)
-    (hRank : ∀ z : Int, SourceDerivTot
-      (SourceAssertion.identity (D := D)
-        (fun σ => A.classical σ ∧ b σ = true ∧ t σ = z)) P
-      (SourceAssertion.identity (D := D) (fun σ => t σ < z))) :
-    validTot (A.rankGhostPre b t).toAssn
-      (P.mapStore (StoreLens.fst (R := Int)))
-      (SourceAssertion.rankGhostPost (D := D) t).toAssn := by
-  apply (validTot_rankGhost_iff A b t P).2
-  intro z
-  exact (hRank z).sound
 
-#print axioms SourceDerivTot.rankGhost_sound
-#print axioms SourceDerivPar.sound
-#print axioms SourceDerivTot.sound
+#print axioms ParDerivable.sound
+#print axioms TotDerivable.sound
 
 end Qhl

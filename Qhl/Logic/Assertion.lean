@@ -444,4 +444,38 @@ theorem validPar_iff_forall_le_Val {A B : Assn σT D} {P : Prog σT D} :
   · intro h s
     exact le_PostH_add_NT_of_forall_le_Val (fun σ => B.isPositive σ) (h s)
 
+namespace Assn
+
+/-- L-3: masking is monotone in both components — the paper's cq-entailment
+`(φ, A) ⊨ (ψ, B)` of Def 4.8, in the form (R-Conseq) consumes. -/
+theorem mask_le_mask {A B : Assn σT D} {φ ψ : σT → Prop}
+    (hφψ : ∀ σ, φ σ → ψ σ) (hAB : ∀ σ, φ σ → A.op σ ≤ B.op σ) :
+    A.mask φ ≤ B.mask ψ := by
+  intro σ
+  by_cases h : φ σ
+  · rw [mask_op_of_pos h, mask_op_of_pos (hφψ σ h)]
+    exact hAB σ h
+  · rw [mask_op_of_neg h]
+    exact ((B.mask ψ).isEffect σ).1
+
+/-- L-3: the paper's (R-Cond) strengthens only the classical component; that
+instance of the `guard` combinator collapses back to a single mask. -/
+theorem guard_mask_guard (b : σT → Bool) (A : Assn σT D) (φ : σT → Prop) :
+    Assn.guard b (A.mask fun σ => φ σ ∧ b σ = true)
+        (A.mask fun σ => φ σ ∧ b σ = false)
+      = A.mask φ := by
+  ext σ
+  by_cases hb : b σ = true
+  · rw [guard_op_of_true hb]
+    by_cases h : φ σ
+    · rw [mask_op_of_pos ⟨h, hb⟩, mask_op_of_pos h]
+    · rw [mask_op_of_neg fun hc => h hc.1, mask_op_of_neg h]
+  · rw [Bool.not_eq_true] at hb
+    rw [guard_op_of_false hb]
+    by_cases h : φ σ
+    · rw [mask_op_of_pos ⟨h, hb⟩, mask_op_of_pos h]
+    · rw [mask_op_of_neg fun hc => h hc.1, mask_op_of_neg h]
+
+end Assn
+
 end Qhl

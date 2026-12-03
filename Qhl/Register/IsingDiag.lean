@@ -35,7 +35,7 @@ with `z(false) = 1`, `z(true) = -1` (`zsign`, the `Rz` sign convention of
   recursions `singleE_succ`/`coupleE_succ` these are the slice factorization —
   the composite of the `n + (n-1)` lifted slice gates is `isingEvo (θ/N)` —
   in the stage-by-stage form the invariant-chain rule
-  `DerivTot.forProg_finRange_chain` consumes.
+  `validTot.forProg_finRange_chain` consumes.
 
 All Ising terms are diagonal, hence commute, so the first-order Trotter product
 formula is **exact** here (no Trotter-error term); see the example file.

@@ -1,8 +1,11 @@
+import Qhl.Logic.Syntax.ProductRules
 import Qhl.Examples.QFTTriple
 import Qhl.Program.StoreLens
 import Qhl.Examples.QFTComplete
+import Qhl.Examples.QFTUniform
 import Qhl.Logic.Subroutine
 import Qhl.Logic.StateApproximation
+import Qhl.Logic.Source.ReadOnly
 
 /-! # QFT with a read-only classical input array
 
@@ -10,7 +13,7 @@ The quantum width `n ≥ 1` is fixed externally. The classical store contains
 both loop counters and an input bit array `x : Fin n → Bool`. The circuit
 preserves that array, and its endpoint predicates read it from the store.
 All loops are literal counted `while` programs, and all derivations use the
-source counted-loop rules with separate identity-predicate rank premises.
+source counted-loop rules with joint preservation and rank decrease.
 The original two-counter QFT remains available unchanged.
 -/
 
@@ -75,11 +78,53 @@ omit [NeZero n] in
 theorem norm_basisState (σ : Store n) : ‖basisState n σ‖ = 1 :=
   norm_prodV_eq_one _ fun _ => norm_qbit _
 
-/-- The endpoints evaluate the classical input array in the current store. -/
-noncomputable def inputAssn : Assn (Store n) (QubitD n) :=
-  Assn.ofStateFam (basisState n) (norm_basisState n)
-noncomputable def outputAssn : Assn (Store n) (QubitD n) :=
-  Assn.ofStateFam (fun σ => fourierState n σ.2) (fun σ => norm_fourierState n σ.2)
+/-- Complete public endpoint formulas read the stored input array.
+The inverse QFT reuses these same operands in reverse order. -/
+noncomputable abbrev inputAssertion
+    (φ : Syntax.ClassicalFormula (Store n) (QubitD n)) :
+    Syntax.AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, Syntax.ambientProductFormula (fun s => fun i => qbit (s.2 i))⟩
+
+noncomputable abbrev outputAssertion
+    (φ : Syntax.ClassicalFormula (Store n) (QubitD n)) :
+    Syntax.AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, Syntax.ambientProductFormula
+    (fun s => fun i : Fin n => phaseKet (qftAngle s.2 (n-1-(i : ℕ))))⟩
+
+/-- Formula-derived semantic views used by external operator characterizations. -/
+noncomputable def inputAssn : Assn (Store n) (QubitD n) where
+  op := (inputAssertion n .truth).quantum.eval
+  isEffect s := (inputAssertion n .truth).quantum.isEffect_eval s
+    (Syntax.defined_ambientProductFormula _ (fun _ _ => norm_qbit _) s)
+noncomputable def outputAssn : Assn (Store n) (QubitD n) where
+  op := (outputAssertion n .truth).quantum.eval
+  isEffect s := (outputAssertion n .truth).quantum.isEffect_eval s
+    (Syntax.defined_ambientProductFormula _ (fun _ _ => norm_phaseKet _) s)
+
+omit [NeZero n] in
+theorem inputAssn_eq : inputAssn n = Assn.ofStateFam (basisState n) (norm_basisState n) := by
+  apply Assn.ext
+  funext s
+  exact Syntax.eval_ambientProductFormula _ s
+
+omit [NeZero n] in
+theorem outputAssn_eq : outputAssn n =
+    Assn.ofStateFam (fun s : Store n => fourierState n s.2) (fun s => norm_fourierState n s.2) := by
+  apply Assn.ext
+  funext s
+  change (outputAssertion n .truth).quantum.eval s = _
+  rw [Syntax.eval_ambientProductFormula]
+  simp only [Assn.ofStateFam_op, fourierState_eq_prodV]
+
+theorem inputAssertion_source (φ : Syntax.ClassicalFormula (Store n) (QubitD n)) :
+    (inputAssertion n φ).toSource = CQAssertion.ofAssn (inputAssn n) φ.eval :=
+  Syntax.QuantumPredicate.toSource_eq_of_eval _
+    (Syntax.defined_ambientProductFormula _ (fun _ _ => norm_qbit _)) _ (fun _ => rfl) _
+
+theorem outputAssertion_source (φ : Syntax.ClassicalFormula (Store n) (QubitD n)) :
+    (outputAssertion n φ).toSource = CQAssertion.ofAssn (outputAssn n) φ.eval :=
+  Syntax.QuantumPredicate.toSource_eq_of_eval _
+    (Syntax.defined_ambientProductFormula _ (fun _ _ => norm_phaseKet _)) _ (fun _ => rfl) _
 
 private theorem ladder_action (σ : Store n) (hk : σ.1.1 < n)
     (hj : σ.1.2 < n - 1 - σ.1.1) :
@@ -97,327 +142,115 @@ private theorem ladder_action (σ : Store n) (hk : σ.1.1 < n)
     simp only [QFTTriple.ladGate]; rw [dif_pos hne]]
   exact regLift_cphase_qftLadderFamN n σ.2 hk hj hne
 
-/-- Inner ladder invariant reads both the outer counter and the stored array. -/
-theorem qftSub_deriv {φ : Store n → Prop}
-    (hφ : ∀ σ v, φ ((rungCounter n).set σ v) ↔ φ σ)
-    (hk : ∀ σ, φ σ → σ.1.1 < n) :
-    DerivTot
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageMidN n σ.2 σ.1.1))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_qftStageMidN n σ.2 σ.1.1))).mask φ)
-      (qftSub n)
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 (σ.1.1 + 1)))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 (σ.1.1 + 1)))).mask φ) := by
-  refine DerivTot.countedStateChainVarSource (rungCounter n) hφ (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (qftLadderFamN n σ.2 σ.1.1 m))
-    (fun m σ => norm_prodV_eq_one _ (norm_qftLadderFamN n σ.2 σ.1.1 m))
-    (fun _ _ _ => rfl) ?_ ?_ ?_ ?_
-  · intro σ _; exact congrArg _ (qftLadderFamN_zero n σ.2 σ.1.1)
-  · intro σ hσ; exact congrArg _ (qftLadderFamN_full n σ.2 (hk σ hσ))
-  · exact DerivTot.countedRung_fam (ladReg n) (ladGate n) _ _
-      fun σ hσ => ladder_action n σ (hk σ hσ.1) hσ.2
-  · intro z
-    exact DerivTot.unitary_identityMask (ladReg n) (ladGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2.1)).inj
-
-/-- The outer stage loop, with an invariant indexed by the stored input. -/
-theorem qftIter_deriv :
-    DerivTot
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 0))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 0))).mask fun _ => True)
-      (qftIter n)
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 n))
-        (fun σ : Store n =>
-          norm_prodV_eq_one _ (norm_qftStageFam n σ.2 n))).mask fun _ => True) := by
-  refine DerivTot.countedStateChainVarSource (stageCounter n)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (qftStageFam n σ.2 m))
-    (fun m σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 m))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) ?_ ?_
-  · refine DerivTot.seq ?_ (qftSub_deriv n
-      (φ := fun σ => True ∧ σ.1.1 < n) (fun _ _ => Iff.rfl) (fun _ h => h.2))
-    exact DerivTot.countedRung_single_fam (hReg n) (hGate n)
-      (fun σ => QFTTriple.ctrl n σ.1) (fun _ => H)
-      (fun σ => norm_qftStageFam n σ.2 σ.1.1)
-      (fun σ => norm_qftStageMidN n σ.2 σ.1.1)
-      (fun σ _ => ⟨(Reg.single (QFTTriple.ctrl n σ.1)).inj, rfl⟩)
-      (fun σ hσ => qftStageMidN_eq_update_H n σ.2 hσ.2)
-  · intro z
-    refine DerivTot.seq
-      (DerivTot.unitary_identityMask (hReg n) (hGate n) _
-        (fun σ _ => (Reg.single (QFTTriple.ctrl n σ.1)).inj)) ?_
-    refine DerivTot.countedIdentityVarSource (rungCounter n)
-      (fun _ _ => Iff.rfl) (fun _ _ => rfl) ?_ ?_
-    · exact DerivTot.unitary_identityMask (ladReg n) (ladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) hσ.1.2.1 hσ.2)).inj
-    · intro z'
-      exact DerivTot.unitary_identityMask (ladReg n) (ladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) hσ.1.2.1 hσ.2.1)).inj
-
-/-- The final reversal preserves the stored array as well. -/
-theorem revCirc_deriv :
-    DerivTot
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftRevFamN n σ.2 0))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_qftRevFamN n σ.2 0))).mask fun _ => True)
-      (revCirc n)
-      ((Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftRevFamN n σ.2 (n / 2)))
-        (fun σ : Store n =>
-          norm_prodV_eq_one _ (norm_qftRevFamN n σ.2 (n / 2)))).mask fun _ => True) := by
-  refine DerivTot.countedStateChainVarSource (stageCounter n)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (qftRevFamN n σ.2 m))
-    (fun m σ => norm_prodV_eq_one _ (norm_qftRevFamN n σ.2 m))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) ?_ ?_
-  · exact DerivTot.countedRung_pair_fam (swapReg n) (swapGate n)
-      (fun σ => QFTTriple.ctrl n σ.1) (fun σ => QFTTriple.mir n σ.1)
-      (fun σ hσ => QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2) (fun _ => SWAP)
-      (fun σ => norm_qftRevFamN n σ.2 σ.1.1)
-      (fun σ => norm_qftRevFamN n σ.2 (σ.1.1 + 1))
-      (fun σ hσ => by
-        have hne := QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2
-        refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
-        change regLift (D := QubitD n)
-          ⟨QFTTriple.swapReg n σ.1, (Reg.pair _ _ hne).inj⟩
-          (QFTTriple.swapGate n σ.1) =
-          regLift (D := QubitD n)
-            (Reg.pair (QFTTriple.ctrl n σ.1) (QFTTriple.mir n σ.1) hne)
-            (pairGate (D := QubitD n)
-              (QFTTriple.ctrl n σ.1) (QFTTriple.mir n σ.1) hne SWAP)
-        rw [show QFTTriple.swapGate n σ.1 = pairGate (D := QubitD n)
-            (QFTTriple.ctrl n σ.1) (QFTTriple.mir n σ.1) hne SWAP from by
-          simp only [QFTTriple.swapGate]; rw [dif_pos hne]]
-        rfl)
-      (fun σ hσ => by
-        have hk : σ.1.1 < n / 2 := hσ.2
-        have hc : QFTTriple.ctrl n σ.1 = cell n σ.1.1 := rfl
-        have hm : QFTTriple.mir n σ.1 = cell n (n - 1 - σ.1.1) := rfl
-        exact ⟨phaseKet (qftAngle σ.2 (n - 1 - σ.1.1)),
-          phaseKet (qftAngle σ.2 σ.1.1),
-          by rw [hc, hm, qftRevFamN_left n σ.2 hk, qftRevFamN_right n σ.2 hk, SWAP_vpair],
-          by rw [hc, hm]; exact qftRevFamN_step n σ.2 hk⟩)
-  · intro z
-    exact DerivTot.unitary_identityMask (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2.1)).inj
-
-/-- A ladder preserves any classical predicate insensitive to its rung counter.
-The identity quantum assertion makes this independent of the quantum input. -/
-theorem qftSub_preserves {φ : Store n → Prop}
-    (hφ : ∀ σ v, φ ((rungCounter n).set σ v) ↔ φ σ)
-    (hk : ∀ σ, φ σ → σ.1.1 < n) :
-    DerivTot ((Assn.one : Assn (Store n) (QubitD n)).mask φ) (qftSub n)
-      (Assn.one.mask φ) := by
-  refine DerivTot.countedIdentityVarSource (rungCounter n) hφ (fun _ _ => rfl) ?_ ?_
-  · exact DerivTot.unitary_identityMask (ladReg n) (ladGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2)).inj
-  · intro z
-    exact DerivTot.unitary_identityMask (ladReg n) (ladGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2.1)).inj
-
-/-- The whole circuit preserves every predicate of the stored input array,
-on every quantum input. Taking `p := fun x => x = x₀` expresses read-only `x`. -/
-theorem inputPreservedDeriv (p : (Fin n → Bool) → Prop) :
-    DerivTot ((Assn.one : Assn (Store n) (QubitD n)).mask fun σ => p σ.2)
-      (qftCir n) (Assn.one.mask fun σ => p σ.2) := by
-  have hi : DerivTot ((Assn.one : Assn (Store n) (QubitD n)).mask fun σ => p σ.2)
-      (qftIter n) (Assn.one.mask fun σ => p σ.2) := by
-    refine DerivTot.countedIdentityVarSource (stageCounter n)
-      (fun _ _ => Iff.rfl) (fun _ _ => rfl) ?_ ?_
-    · refine DerivTot.seq
-        (DerivTot.unitary_identityMask (hReg n) (hGate n) _
-          (fun σ _ => (Reg.single (QFTTriple.ctrl n σ.1)).inj)) ?_
-      exact qftSub_preserves n (fun _ _ => Iff.rfl) (fun _ h => h.2)
-    · intro z
-      refine DerivTot.seq
-        (DerivTot.unitary_identityMask (hReg n) (hGate n) _
-          (fun σ _ => (Reg.single (QFTTriple.ctrl n σ.1)).inj)) ?_
-      exact qftSub_preserves n (fun _ _ => Iff.rfl) (fun _ h => h.2.1)
-  refine DerivTot.seq hi ?_
-  refine DerivTot.countedIdentityVarSource (stageCounter n)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl) ?_ ?_
-  · exact DerivTot.unitary_identityMask (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2)).inj
-  · intro z
-    exact DerivTot.unitary_identityMask (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2.1)).inj
-
-theorem inputPreservedValid (p : (Fin n → Bool) → Prop) :
-    validTot ((Assn.one : Assn (Store n) (QubitD n)).mask fun σ => p σ.2)
-      (qftCir n) (Assn.one.mask fun σ => p σ.2) :=
-  (inputPreservedDeriv n p).sound
-
-/-- Source-rule total-correctness derivation with genuinely store-dependent
-basis-input and Fourier-output predicates. -/
-theorem qftDeriv : DerivTot (inputAssn n) (qftCir n) (outputAssn n) := by
-  refine DerivTot.seq (DerivTot.conseq ?_ (qftIter_deriv n) ?_)
-    (DerivTot.conseq (Assn.le_refl' _) (revCirc_deriv n) ?_)
-  · intro σ
-    simp only [Assn.mask, if_true, inputAssn,
-      Assn.ofStateFam_op, basisState, qftStageFam_zero]
-    exact le_rfl
-  · intro σ
-    simp only [Assn.mask, if_true, Assn.ofStateFam_op,
-      qftRevFamN, qftRevFam_zero, qftStageFam_full]
-    exact le_rfl
-  · intro σ
-    simp only [Assn.mask, if_true, outputAssn,
-      Assn.ofStateFam_op, qftRevFamN, qftRevFam_half]
-    rw [fourierState_eq_prodV n σ.2]
-    simp only [revIdx_val]
-    exact le_rfl
-
-/-- Semantic validity is obtained only through source-rule soundness. -/
-theorem qftValid : validTot (inputAssn n) (qftCir n) (outputAssn n) :=
-  (qftDeriv n).sound
-
 omit [NeZero n] in
 /-- Fixing the stored array recovers the original basis-input projector. -/
 theorem input_specialize (c : ℕ × ℕ) (x : Fin n → Bool) :
     (inputAssn n).op (c, x) =
       (Assn.ofState (σT := ℕ × ℕ)
         (prodV (QubitD n) (W := univ) (fun i => qbit (x i)))
-        (norm_prodV_eq_one _ fun _ => norm_qbit _)).op c := rfl
+        (norm_prodV_eq_one _ fun _ => norm_qbit _)).op c := by
+  rw [inputAssn_eq]
+  rfl
 omit [NeZero n] in
 /-- Fixing the stored array recovers the original Fourier-output projector. -/
 theorem output_specialize (c : ℕ × ℕ) (x : Fin n → Bool) :
     (outputAssn n).op (c, x) =
-      (Assn.ofState (σT := ℕ × ℕ) (fourierState n x) (norm_fourierState n x)).op c := rfl
+      (Assn.ofState (σT := ℕ × ℕ) (fourierState n x) (norm_fourierState n x)).op c := by
+  rw [outputAssn_eq]
+  rfl
 
 omit [NeZero n] in
 /-- Every classical store admits a normalized quantum input satisfying the
 precondition with expectation one; the triple is not vacuous. -/
 theorem input_nonvacuous (σ : Store n) :
     expectE (inputAssn n).op ⟨σ, PDensity.pure (basisState n σ)⟩ = 1 := by
-  rw [expectE_pure]
+  rw [inputAssn_eq, expectE_pure]
   change ENNReal.ofReal (⟪basisState n σ,
     (outerLM (basisState n σ) (basisState n σ)) (basisState n σ)⟫.re) = 1
   rw [outerLM_apply]
   simp [inner_self_eq_norm_sq_to_K, norm_basisState]
 
-/-- The uniform-superposition triple for this very same enlarged-store program.
-Its fixed quantum endpoints intentionally do not read the stored basis label. -/
-theorem qftUniformDeriv :
-    DerivTot (σT := Store n)
-      (Assn.ofState (allPlusOn (QubitL n)) (norm_allPlusOn (QubitL n))) (qftCir n)
-      (Assn.ofState (allZerosOn (QubitL n)) (norm_allZerosOn (QubitL n))) := by
-  rw [qftCir_eq_mapStore]
-  exact (QFTUniform.qftUniformDeriv n).mapStore_pull StoreLens.fst (fun _ _ => rfl)
-
-/-- Arbitrary-input correctness reuses the basis/uniform phase recovery in
-`QFTComplete`, transported through the same store lens. -/
-theorem qftAllInputDeriv (ψ : HS (QubitD n) (univ : Finset (QubitL n))) (hψ : ‖ψ‖ = 1) :
-    DerivTot (σT := Store n) (Assn.ofState ψ hψ) (qftCir n)
-      (Assn.ofState ((qftOp n : EndM (QubitD n) (univ : Finset (QubitL n))) ψ)
-        (norm_eq_one_of_isUnitary (qftOp n).isUnitary hψ)) := by
-  rw [qftCir_eq_mapStore]
-  exact (QFTComplete.qftAllInputDeriv n ψ hψ).mapStore_pull StoreLens.fst (fun _ _ => rfl)
-
-theorem qftUniformValid :
-    validTot (σT := Store n)
-      (Assn.ofState (allPlusOn (QubitL n)) (norm_allPlusOn (QubitL n))) (qftCir n)
-      (Assn.ofState (allZerosOn (QubitL n)) (norm_allZerosOn (QubitL n))) :=
-  (qftUniformDeriv n).sound
-
-theorem qftAllInputValid (ψ : HS (QubitD n) (univ : Finset (QubitL n))) (hψ : ‖ψ‖ = 1) :
-    validTot (σT := Store n) (Assn.ofState ψ hψ) (qftCir n)
-      (Assn.ofState ((qftOp n : EndM (QubitD n) (univ : Finset (QubitL n))) ψ)
-        (norm_eq_one_of_isUnitary (qftOp n).isUnitary hψ)) :=
-  (qftAllInputDeriv n ψ hψ).sound
-
 end Qhl.QFTClassicalTriple
 
 namespace Qhl.QFTClassicalSource
-open Finset QFTClassicalTriple
+open Finset QFTClassicalTriple QFTUniform
 variable (n : ℕ) [NeZero n]
 
 
-/-- Inner ladder invariant reads both the outer counter and the stored array. -/
-theorem qftSub_deriv {φ : Store n → Prop}
-    (hφ : ∀ σ v, φ ((rungCounter n).set σ v) ↔ φ σ)
-    (hk : ∀ σ, φ σ → σ.1.1 < n) :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageMidN n σ.2 σ.1.1))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_qftStageMidN n σ.2 σ.1.1))) φ)
-      (qftSub n)
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 (σ.1.1 + 1)))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 (σ.1.1 + 1)))) φ) := by
-  refine SourceDerivTot.countedStateChainVar (rungCounter n)
-    (fun σ => n - 1 - σ.1.1) φ hφ (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (qftLadderFamN n σ.2 σ.1.1 m))
-    (fun m σ => norm_prodV_eq_one _ (norm_qftLadderFamN n σ.2 σ.1.1 m))
-    (fun _ _ _ => rfl) ?_ ?_ ?_ ?_
-  · intro σ _; exact congrArg _ (qftLadderFamN_zero n σ.2 σ.1.1)
-  · intro σ hσ; exact congrArg _ (qftLadderFamN_full n σ.2 (hk σ hσ))
-  · exact SourceDerivTot.countedRung_fam (ladReg n) (ladGate n) _ _
-      fun σ hσ => ladder_action n σ (hk σ hσ.1) hσ.2
-  · intro z
-    exact SourceDerivTot.unitary_identity (ladReg n) (ladGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2.1)).inj
+open Syntax
 
-/-- The outer stage loop, with an invariant indexed by the stored input. -/
-theorem qftIter_deriv :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 0))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 0))) fun _ => True)
-      (qftIter n)
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftStageFam n σ.2 n))
-        (fun σ : Store n =>
-          norm_prodV_eq_one _ (norm_qftStageFam n σ.2 n))) fun _ => True) := by
-  refine SourceDerivTot.countedStateChainVar (stageCounter n) (fun _ => n) (fun _ => True)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (qftStageFam n σ.2 m))
-    (fun m σ => norm_prodV_eq_one _ (norm_qftStageFam n σ.2 m))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) ?_ ?_
-  · refine SourceDerivTot.seq ?_ (qftSub_deriv n
-      (φ := fun σ => True ∧ σ.1.1 < n) (fun _ _ => Iff.rfl) (fun _ h => h.2))
-    exact SourceDerivTot.countedRung_single_fam (hReg n) (hGate n)
-      (fun σ => QFTTriple.ctrl n σ.1) (fun _ => H)
-      (fun σ => norm_qftStageFam n σ.2 σ.1.1)
-      (fun σ => norm_qftStageMidN n σ.2 σ.1.1)
-      (fun σ _ => ⟨(Reg.single (QFTTriple.ctrl n σ.1)).inj, rfl⟩)
-      (fun σ hσ => qftStageMidN_eq_update_H n σ.2 hσ.2)
-  · intro z
-    refine SourceDerivTot.seq
-      (SourceDerivTot.unitary_identity (hReg n) (hGate n) _
-        (fun σ _ => (Reg.single (QFTTriple.ctrl n σ.1)).inj)) ?_
-    refine SourceDerivTot.countedIdentity (rungCounter n) (fun σ => n - 1 - σ.1.1) _
-      (fun _ _ => Iff.rfl) (fun _ _ => rfl) _ ?_ ?_
-    · exact SourceDerivTot.unitary_identity (ladReg n) (ladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) hσ.1.2.1 hσ.2)).inj
-    · intro z'
-      exact SourceDerivTot.unitary_identity (ladReg n) (ladGate n) _ fun σ hσ =>
-        (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) hσ.1.2.1 hσ.2.1)).inj
+noncomputable abbrev stageAssertion (k : Store n → ℕ)
+    (φ : ClassicalFormula (Store n) (QubitD n)) : AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, ambientProductFormula (fun s => qftStageFam n s.2 (k s))⟩
+noncomputable abbrev middleAssertion (φ : ClassicalFormula (Store n) (QubitD n)) :
+    AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, ambientProductFormula (fun s => qftStageMidN n s.2 s.1.1)⟩
+noncomputable abbrev reversalAssertion (k : Store n → ℕ)
+    (φ : ClassicalFormula (Store n) (QubitD n)) : AssertionFormula (Store n) (QubitD n) :=
+  ⟨φ, fun _ => univ, ambientProductFormula (fun s => qftRevFamN n s.2 (k s))⟩
 
-/-- The final reversal preserves the stored array as well. -/
-theorem revCirc_deriv :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftRevFamN n σ.2 0))
-        (fun σ : Store n => norm_prodV_eq_one _ (norm_qftRevFamN n σ.2 0))) fun _ => True)
-      (revCirc n)
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => prodV (QubitD n) (W := univ)
-          (qftRevFamN n σ.2 (n / 2)))
-        (fun σ : Store n =>
-          norm_prodV_eq_one _ (norm_qftRevFamN n σ.2 (n / 2)))) fun _ => True) := by
-  refine SourceDerivTot.countedStateChainVar (stageCounter n) (fun _ => n / 2) (fun _ => True)
+theorem qftSub_formula {φ : ClassicalFormula (Store n) (QubitD n)}
+    (hφ : ∀ s v, φ.eval ((rungCounter n).set s v) ↔ φ.eval s)
+    (hk : ∀ s, φ.eval s → s.1.1 < n) :
+    TotDerivable (middleAssertion n φ).toSource (qftSub n)
+      (stageAssertion n (fun s => s.1.1+1) φ).toSource := by
+  refine .conseqDomain ?_
+    (productLoop (rungCounter n) (fun s => n-1-s.1.1) φ hφ (fun _ _ => rfl)
+      (fun k s => qftLadderFamN n s.2 s.1.1 k)
+      (fun k s => norm_qftLadderFamN n s.2 s.1.1 k)
+      (fun _ _ _ => rfl) (.unitary 2 (ladReg n) (ladGate n)) ?_ (by trivial)) ?_
+  · apply productConsequence (D := QubitD n) (fun s : Store n => qftStageMidN n s.2 s.1.1)
+      (fun s : Store n => qftLadderFamN n s.2 s.1.1 0) (fun s => norm_qftLadderFamN n s.2 s.1.1 0)
+      _ _ (fun _ h => h)
+    intro s _
+    rw [qftLadderFamN_zero]
+  · exact productUnitary (ladReg n) (ladGate n)
+      (φ := .and φ (ClassicalFormula.counterBelow (rungCounter n) (fun s => n-1-s.1.1)))
+      (fun s => norm_qftLadderFamN n s.2 s.1.1 (s.1.2+1))
+      (fun s h => ladder_action n s (hk s h.1) h.2)
+  · apply productConsequence (D := QubitD n)
+      (fun s : Store n => qftLadderFamN n s.2 s.1.1 (n-1-s.1.1))
+      (fun s : Store n => qftStageFam n s.2 (s.1.1+1)) (fun s => norm_qftStageFam n s.2 (s.1.1+1))
+      _ _ (fun _ h => h)
+    intro s h
+    rw [qftLadderFamN_full n s.2 (hk s h)]
+
+theorem qftIter_formula :
+    TotDerivable (stageAssertion n (fun _ => 0) .truth).toSource (qftIter n)
+      (stageAssertion n (fun _ => n) .truth).toSource := by
+  apply productLoop (stageCounter n) (fun _ => n) .truth
     (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun m σ => prodV (QubitD n) (W := univ) (qftRevFamN n σ.2 m))
-    (fun m σ => norm_prodV_eq_one _ (norm_qftRevFamN n σ.2 m))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) ?_ ?_
-  · exact SourceDerivTot.countedRung_pair_fam (swapReg n) (swapGate n)
-      (fun σ => QFTTriple.ctrl n σ.1) (fun σ => QFTTriple.mir n σ.1)
-      (fun σ hσ => QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2) (fun _ => SWAP)
-      (fun σ => norm_qftRevFamN n σ.2 σ.1.1)
-      (fun σ => norm_qftRevFamN n σ.2 (σ.1.1 + 1))
+    (fun k s => qftStageFam n s.2 k) (fun k s => norm_qftStageFam n s.2 k)
+    (fun _ _ _ => rfl) ((Prog.unitary 1 (hReg n) (hGate n)).seq (qftSub n))
+  · refine .seq ?_ (qftSub_formula n
+      (φ := .and .truth (ClassicalFormula.counterBelow (stageCounter n) (fun _ => n)))
+      (fun _ _ => Iff.rfl) (fun _ h => h.2))
+    exact productSingle (hReg n) (hGate n)
+      (φ := .and .truth (ClassicalFormula.counterBelow (stageCounter n) (fun _ => n)))
+      (fun s => QFTTriple.ctrl n s.1) (fun _ => H)
+      (fun s => norm_qftStageMidN n s.2 s.1.1)
+      (fun s _ => ⟨(Reg.single (QFTTriple.ctrl n s.1)).inj, rfl⟩)
+      (fun s h => qftStageMidN_eq_update_H n s.2 h.2)
+  · simp [Prog.PreservesParameters, qftSub, countedProg, CounterLens.fst, CounterLens.snd,
+      stageCounter, rungCounter, CounterLens.pullbackFst, CounterLens.pullback, StoreLens.fst,
+      Function.comp_def]
+
+theorem revCirc_formula :
+    TotDerivable (reversalAssertion n (fun _ => 0) .truth).toSource (revCirc n)
+      (reversalAssertion n (fun _ => n/2) .truth).toSource := by
+  apply productLoop (stageCounter n) (fun _ => n/2) .truth
+    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
+    (fun k s => qftRevFamN n s.2 k) (fun k s => norm_qftRevFamN n s.2 k)
+    (fun _ _ _ => rfl) (.unitary 2 (swapReg n) (swapGate n))
+  · exact productPair (swapReg n) (swapGate n)
+      (φ := .and .truth (ClassicalFormula.counterBelow (stageCounter n) (fun _ => n/2)))
+      (fun s => QFTTriple.ctrl n s.1) (fun s => QFTTriple.mir n s.1)
+      (fun s h => by
+        simp only [ClassicalFormula.counterBelow, ClassicalFormula.eval, ClassicalTerm.eval] at h
+        exact QFTTriple.ctrl_ne_mir n (σ := s.1) h.2) (fun _ => SWAP)
+      (fun s => norm_qftRevFamN n s.2 (s.1.1+1))
       (fun σ hσ => by
+        simp only [ClassicalFormula.counterBelow, ClassicalFormula.eval, ClassicalTerm.eval] at hσ
         have hne := QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2
         refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
         change regLift (D := QubitD n)
@@ -437,348 +270,114 @@ theorem revCirc_deriv :
         have hm : QFTTriple.mir n σ.1 = cell n (n - 1 - σ.1.1) := rfl
         exact ⟨phaseKet (qftAngle σ.2 (n - 1 - σ.1.1)),
           phaseKet (qftAngle σ.2 σ.1.1),
-          by rw [hc, hm, qftRevFamN_left n σ.2 hk, qftRevFamN_right n σ.2 hk, SWAP_vpair],
+          by
+            change (SWAP : EuclideanSpace ℂ (Bool × Bool) →ₗ[ℂ] EuclideanSpace ℂ (Bool × Bool)) (vpair
+              (qftRevFamN n σ.2 σ.1.1 (QFTTriple.ctrl n σ.1))
+              (qftRevFamN n σ.2 σ.1.1 (QFTTriple.mir n σ.1))) = _
+            rw [hc, hm, qftRevFamN_left n σ.2 hk, qftRevFamN_right n σ.2 hk, SWAP_vpair],
           by rw [hc, hm]; exact qftRevFamN_step n σ.2 hk⟩)
-  · intro z
-    exact SourceDerivTot.unitary_identity (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2.1)).inj
+  · trivial
 
 /-- A ladder preserves any classical predicate insensitive to its rung counter.
 The identity quantum assertion makes this independent of the quantum input. -/
 theorem qftSub_preserves {φ : Store n → Prop}
     (hφ : ∀ σ v, φ ((rungCounter n).set σ v) ↔ φ σ)
     (hk : ∀ σ, φ σ → σ.1.1 < n) :
-    SourceDerivTot (SourceAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) φ) (qftSub n)
-      (SourceAssertion.identity φ) := by
-  refine SourceDerivTot.countedIdentity (rungCounter n) (fun σ => n - 1 - σ.1.1)
+    TotDerivable (CQAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) φ) (qftSub n)
+      (CQAssertion.identity φ) := by
+  refine TotDerivable.countedIdentity (rungCounter n) (fun σ => n - 1 - σ.1.1)
     φ hφ (fun _ _ => rfl) _ ?_ ?_
-  · exact SourceDerivTot.unitary_identity (ladReg n) (ladGate n) _ fun σ hσ =>
+  · exact TotDerivable.unitary_identity (ladReg n) (ladGate n) _ fun σ hσ =>
       (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2)).inj
-  · intro z
-    exact SourceDerivTot.unitary_identity (ladReg n) (ladGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2.1)).inj
+  · trivial
+
 
 /-- The whole circuit preserves every predicate of the stored input array,
 on every quantum input. Taking `p := fun x => x = x₀` expresses read-only `x`. -/
 theorem inputPreservedDeriv (p : (Fin n → Bool) → Prop) :
-    SourceDerivTot (SourceAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) fun σ => p σ.2)
-      (qftCir n) (SourceAssertion.identity fun σ => p σ.2) := by
-  have hi : SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) fun σ => p σ.2)
-      (qftIter n) (SourceAssertion.identity fun σ => p σ.2) := by
-    refine SourceDerivTot.countedIdentity (stageCounter n) (fun _ => n) _
+    TotDerivable (CQAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) fun σ => p σ.2)
+      (qftCir n) (CQAssertion.identity fun σ => p σ.2) := by
+  have hi : TotDerivable
+      (CQAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) fun σ => p σ.2)
+      (qftIter n) (CQAssertion.identity fun σ => p σ.2) := by
+    refine TotDerivable.countedIdentity (stageCounter n) (fun _ => n) _
       (fun _ _ => Iff.rfl) (fun _ _ => rfl) _ ?_ ?_
-    · refine SourceDerivTot.seq
-        (SourceDerivTot.unitary_identity (hReg n) (hGate n) _
+    · refine TotDerivable.seq
+        (TotDerivable.unitary_identity (hReg n) (hGate n) _
           (fun σ _ => (Reg.single (QFTTriple.ctrl n σ.1)).inj)) ?_
       exact qftSub_preserves n (fun _ _ => Iff.rfl) (fun _ h => h.2)
-    · intro z
-      refine SourceDerivTot.seq
-        (SourceDerivTot.unitary_identity (hReg n) (hGate n) _
-          (fun σ _ => (Reg.single (QFTTriple.ctrl n σ.1)).inj)) ?_
-      exact qftSub_preserves n (fun _ _ => Iff.rfl) (fun _ h => h.2.1)
-  refine SourceDerivTot.seq hi ?_
-  refine SourceDerivTot.countedIdentity (stageCounter n) (fun _ => n / 2) _
+    · simp [Prog.PreservesParameters, qftSub, countedProg, CounterLens.fst, CounterLens.snd,
+        stageCounter, rungCounter, CounterLens.pullbackFst, CounterLens.pullback, StoreLens.fst,
+        Function.comp_def]
+  refine TotDerivable.seq hi ?_
+  refine TotDerivable.countedIdentity (stageCounter n) (fun _ => n / 2) _
     (fun _ _ => Iff.rfl) (fun _ _ => rfl) _ ?_ ?_
-  · exact SourceDerivTot.unitary_identity (swapReg n) (swapGate n) _ fun σ hσ =>
+  · exact TotDerivable.unitary_identity (swapReg n) (swapGate n) _ fun σ hσ =>
       (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2)).inj
-  · intro z
-    exact SourceDerivTot.unitary_identity (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2.1)).inj
+  · trivial
 
-theorem qftDeriv : SourceDerivTot
-    (SourceAssertion.ofAssn (inputAssn n) (fun _ => True)) (qftCir n)
-    (SourceAssertion.ofAssn (outputAssn n) (fun _ => True)) := by
-  refine SourceDerivTot.seq (SourceDerivTot.conseq ?_ (qftIter_deriv n) ?_)
-    (SourceDerivTot.conseq (SourceAssertion.entails_refl _) (revCirc_deriv n) ?_)
-  · apply SourceAssertion.entails_ofAssn
-    · intro _ h; exact h
-    · intro σ _
-      simp only [inputAssn, Assn.ofStateFam_op, basisState, qftStageFam_zero]
-      exact le_rfl
-  · apply SourceAssertion.entails_ofAssn
-    · intro _ h; exact h
-    · intro σ _
-      simp only [Assn.ofStateFam_op, qftRevFamN, qftRevFam_zero, qftStageFam_full]
-      exact le_rfl
-  · apply SourceAssertion.entails_ofAssn
-    · intro _ h; exact h
-    · intro σ _
-      simp only [outputAssn, Assn.ofStateFam_op, qftRevFamN, qftRevFam_half]
-      rw [fourierState_eq_prodV n σ.2]
-      simp only [revIdx_val]
-      exact le_rfl
+
+theorem qftFormulaDeriv :
+    TotDerivable (stageAssertion n (fun _ => 0) .truth).toSource (qftCir n)
+      (reversalAssertion n (fun _ => n/2) .truth).toSource := by
+  refine .seq (qftIter_formula n) (.conseqDomain ?_ (revCirc_formula n)
+    (CQAssertion.domainEntails_refl _))
+  apply productConsequence (D := QubitD n) (fun s : Store n => qftStageFam n s.2 n)
+    (fun s : Store n => qftRevFamN n s.2 0) (fun s => norm_qftRevFamN n s.2 0)
+    _ _ (fun _ _ => trivial)
+  intro s _
+  rw [qftStageFam_full, qftRevFamN, qftRevFam_zero]
+
+/-- Public input/output contracts are shared with inverse QFT and its callers. -/
+theorem qftContractDeriv : TotDerivable (inputAssertion n .truth).toSource
+    (qftCir n) (outputAssertion n .truth).toSource := by
+  refine .conseqDomain ?_ (qftFormulaDeriv n) ?_
+  · apply productConsequence (D := QubitD n) (fun s : Store n => fun i => qbit (s.2 i))
+      (fun s : Store n => qftStageFam n s.2 0) (fun s => norm_qftStageFam n s.2 0)
+      _ _ (fun _ _ => trivial)
+    intro s _
+    rw [qftStageFam_zero]
+  · apply productConsequence (D := QubitD n) (fun s : Store n => qftRevFamN n s.2 (n/2))
+      (fun s : Store n => fun i : Fin n => phaseKet (qftAngle s.2 (n-1-(i : ℕ))))
+      (fun _ _ => norm_phaseKet _) _ _ (fun _ _ => trivial)
+    intro s _
+    simp only [qftRevFamN, qftRevFam_half, revIdx_val]
+
+theorem qftDeriv : TotDerivable
+    (CQAssertion.ofAssn (inputAssn n) (fun _ => True)) (qftCir n)
+    (CQAssertion.ofAssn (outputAssn n) (fun _ => True)) := by
+  have h := qftContractDeriv n
+  simpa only [inputAssertion_source, outputAssertion_source, ClassicalFormula.eval] using h
+
 
 theorem qftValid : validTot (inputAssn n) (qftCir n) (outputAssn n) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using (qftDeriv n).sound
-
-/-- The Hadamard exchanges the next plus factor for zero. -/
-private theorem zeroPrefix_step {k : ℕ} (hk : k < n) :
-    Function.update (QFTUniform.zeroPrefix n k) (cell n k)
-      ((H : 𝕢 →ₗ[ℂ] 𝕢) (QFTUniform.zeroPrefix n k (cell n k))) =
-      QFTUniform.zeroPrefix n (k + 1) := by
-  have hc : QFTUniform.zeroPrefix n k (cell n k) = qplus :=
-    if_neg (by rw [cell_val n hk]; omega)
-  rw [hc, H_qplus]
-  funext i
-  by_cases hi : i = cell n k
-  · subst hi
-    rw [Function.update_self]
-    exact (if_pos (by rw [cell_val n hk]; omega)).symm
-  · rw [Function.update_of_ne hi]
-    have hv : (i : ℕ) ≠ k := fun h => hi (Fin.ext (h.trans (cell_val n hk).symm))
-    simp only [QFTUniform.zeroPrefix]
-    split_ifs <;> first | rfl | omega
-
-open QFTUniform in
-/-- The controlled-phase ladder fixes the zero control, for the stored-input program. -/
-theorem ladderUniform {φ : Store n → Prop}
-    (hφ : ∀ σ v, φ ((rungCounter n).set σ v) ↔ φ σ)
-    (hk : ∀ σ, φ σ → σ.1.1 < n) :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.ofStateFam
-        (fun σ : Store n => prodV (QubitD n) (W := univ) (zeroPrefix n (σ.1.1 + 1)))
-        (fun σ => norm_prodV_eq_one _ (norm_zeroPrefix n (σ.1.1 + 1)))) φ)
-      (qftSub n)
-      (SourceAssertion.ofAssn (Assn.ofStateFam
-        (fun σ : Store n => prodV (QubitD n) (W := univ) (zeroPrefix n (σ.1.1 + 1)))
-        (fun σ => norm_prodV_eq_one _ (norm_zeroPrefix n (σ.1.1 + 1)))) φ) := by
-  refine SourceDerivTot.countedStateChainVar (rungCounter n)
-    (fun σ => n - 1 - σ.1.1) φ hφ (fun _ _ => rfl)
-    (fun _ σ => prodV (QubitD n) (W := univ) (zeroPrefix n (σ.1.1 + 1)))
-    (fun _ σ => norm_prodV_eq_one _ (norm_zeroPrefix n (σ.1.1 + 1)))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) ?_ ?_
-  · exact SourceDerivTot.countedRung_pair_fam (ladReg n) (ladGate n)
-      (fun σ => QFTTriple.ctrl n σ.1) (fun σ => QFTTriple.tgt n σ.1)
-      (fun σ hσ => QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2)
-      (fun σ => cphase (2 * Real.pi / 2 ^ (σ.1.2 + 2)))
-      (fun σ => norm_zeroPrefix n (σ.1.1 + 1))
-      (fun σ => norm_zeroPrefix n (σ.1.1 + 1))
-      (fun σ hσ => by
-        have hn := QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2
-        refine ⟨(Reg.pair _ _ hn).inj, ?_⟩
-        simp only [ladGate, QFTTriple.ladGate, dif_pos hn]
-        rfl)
-      (fun σ hσ => by
-        have hc : zeroPrefix n (σ.1.1 + 1) (QFTTriple.ctrl n σ.1) = q0 :=
-          if_pos (by
-            change (cell n σ.1.1).val < σ.1.1 + 1
-            rw [cell_val n (hk σ hσ.1)]
-            omega)
-        refine ⟨zeroPrefix n (σ.1.1 + 1) (QFTTriple.ctrl n σ.1),
-          zeroPrefix n (σ.1.1 + 1) (QFTTriple.tgt n σ.1), ?_, ?_⟩
-        · rw [hc]; exact control_vpair_q0 _ _
-        · simp only [Function.update_eq_self])
-  · intro z
-    exact SourceDerivTot.unitary_identity (ladReg n) (ladGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_tgt n (σ := σ.1) (hk σ hσ.1) hσ.2.1)).inj
-
-open QFTUniform in
-/-- Source stage derivation for the uniform input, preserving the exact program. -/
-theorem iterUniform : SourceDerivTot
-    (SourceAssertion.ofAssn (allPlusA (QubitL n) (Store n)) (fun _ => True))
-    (qftIter n)
-    (SourceAssertion.ofAssn (allZerosA (QubitL n) (Store n)) (fun _ => True)) := by
-  refine SourceDerivTot.countedStateChainVar
-    (hv₀ := fun _ => norm_allPlusOn (QubitL n))
-    (hv₁ := fun _ => norm_allZerosOn (QubitL n)) (stageCounter n) (fun _ => n) (fun _ => True)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun k _ => prodV (QubitD n) (W := univ) (zeroPrefix n k))
-    (fun k _ => norm_prodV_eq_one _ (norm_zeroPrefix n k))
-    (fun _ _ _ => rfl) ?_ ?_ ?_ ?_
-  · intro _ _; exact congrArg _ (zeroPrefix_zero n)
-  · intro _ _; exact congrArg _ (zeroPrefix_full n)
-  · refine SourceDerivTot.seq ?_ (ladderUniform n (fun _ _ => Iff.rfl) (fun _ h => h.2))
-    exact SourceDerivTot.countedRung_single_fam (hReg n) (hGate n)
-      (fun σ => QFTTriple.ctrl n σ.1) (fun _ => H)
-      (fun σ => norm_zeroPrefix n σ.1.1) (fun σ => norm_zeroPrefix n (σ.1.1 + 1))
-      (fun σ _ => ⟨(Reg.single (QFTTriple.ctrl n σ.1)).inj, rfl⟩)
-      (fun σ hσ => zeroPrefix_step n hσ.2)
-  · intro z
-    refine SourceDerivTot.seq
-      (SourceDerivTot.unitary_identity (hReg n) (hGate n) _
-        (fun σ _ => (Reg.single (QFTTriple.ctrl n σ.1)).inj)) ?_
-    exact qftSub_preserves n (fun _ _ => Iff.rfl) (fun _ h => h.2.1)
-
-/-- Source reversal derivation fixes the all-zero input. -/
-theorem reversalUniform : SourceDerivTot
-    (SourceAssertion.ofAssn (allZerosA (QubitL n) (Store n)) (fun _ => True))
-    (revCirc n)
-    (SourceAssertion.ofAssn (allZerosA (QubitL n) (Store n)) (fun _ => True)) := by
-  refine SourceDerivTot.countedStateChainVar
-    (hv₀ := fun _ => norm_allZerosOn (QubitL n))
-    (hv₁ := fun _ => norm_allZerosOn (QubitL n)) (stageCounter n) (fun _ => n / 2) (fun _ => True)
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun _ _ => prodV (QubitD n) (W := univ) (fun _ => q0))
-    (fun _ _ => norm_prodV_eq_one _ (fun _ => norm_q0))
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) ?_ ?_
-  · exact SourceDerivTot.countedRung_pair_fam (swapReg n) (swapGate n)
-      (v := fun _ _ => q0) (w := fun _ _ => q0)
-      (fun σ => QFTTriple.ctrl n σ.1) (fun σ => QFTTriple.mir n σ.1)
-      (fun σ hσ => QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2) (fun _ => SWAP)
-      (fun _ _ => norm_q0) (fun _ _ => norm_q0)
-      (fun σ hσ => by
-        have hn := QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2
-        refine ⟨(Reg.pair _ _ hn).inj, ?_⟩
-        simp only [swapGate, QFTTriple.swapGate, dif_pos hn]
-        rfl)
-      (fun _ _ => ⟨q0, q0, SWAP_vpair _ _, by simp only [Function.update_eq_self]⟩)
-  · intro z
-    exact SourceDerivTot.unitary_identity (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (QFTTriple.ctrl_ne_mir n (σ := σ.1) hσ.2.1)).inj
+  simpa only [CQAssertion.toAssn_ofAssn_true] using (qftDeriv n).sound
 
 /-- Uniform-input source correctness of the same stored-input circuit. -/
-theorem qftUniformDeriv : SourceDerivTot
-    (SourceAssertion.ofAssn (allPlusA (QubitL n) (Store n)) (fun _ => True))
+theorem qftUniformDeriv : TotDerivable
+    (CQAssertion.ofAssn (allPlusA (QubitL n) (Store n)) (fun _ => True))
     (qftCir n)
-    (SourceAssertion.ofAssn (allZerosA (QubitL n) (Store n)) (fun _ => True)) :=
-  (iterUniform n).seq (reversalUniform n)
+    (CQAssertion.ofAssn (allZerosA (QubitL n) (Store n)) (fun _ => True)) := by
+  change TotDerivable _ ((QFTTriple.qftCir n).mapStore StoreLens.fst) _
+  exact (QFTSource.qftUniformDeriv n).withReadOnly
+
 
 end Qhl.QFTClassicalSource
-
-namespace Qhl.QFTArbitraryClassicalSource
-open Finset QFTClassicalTriple QFTArbitrary
-open QFTTriple (qftSubOp qftIterOp qftCirOp revCircOp ctrl_ne_tgt ctrl_ne_mir
-  passOpH passOpLad passOpSwap ctrl)
-variable (n : ℕ) [NeZero n]
-theorem qftSub_deriv (v : (Store n) → HS (QubitD n) (univ : Finset (QubitL n)))
-    (hv : ∀ σ, ‖v σ‖ = 1) (hvset : ∀ σ m, v ((rungCounter n).set σ m) = v σ)
-    {φ : (Store n) → Prop} (hφ : ∀ σ m, φ ((rungCounter n).set σ m) ↔ φ σ)
-    (hk : ∀ σ, φ σ → σ.1.1 < n) :
-    SourceDerivTot (SourceAssertion.ofAssn (Assn.ofStateFam v hv) φ) (qftSub n)
-      (SourceAssertion.ofAssn (Assn.ofStateFam (fun σ : Store n => qftSubOp n σ.1.1 (v σ))
-        (fun σ : Store n => norm_eq_one_of_isUnitary (isUnitary_qftSubOp n σ.1.1) (hv σ))) φ) := by
-  refine SourceDerivTot.countedStateChainVar (rungCounter n)
-    (fun σ => n - 1 - σ.1.1) φ hφ (fun _ _ => rfl)
-    (fun m (σ : Store n) => ladderPre n σ.1.1 m (v σ))
-    (fun m (σ : Store n) => norm_eq_one_of_isUnitary (isUnitary_ladderPre n σ.1.1 m) (hv σ))
-    (fun _ σ m => congrArg _ (hvset σ m)) (fun _ _ => rfl) ?_ ?_ ?_
-  · intro σ _
-    rw [ladderPre_full]
-  · simp only [rungCounter, CounterLens.pullbackFst, CounterLens.pullback,
-      StoreLens.fst, CounterLens.snd, Function.comp_def]
-    exact SourceDerivTot.countedRung_fam (ladReg n) (ladGate n) _ _ fun σ hσ => by
-      have hne := ctrl_ne_tgt n (hk σ hσ.1) hσ.2
-      have hd : Function.Injective (ladReg n σ) := (Reg.pair _ _ hne).inj
-      refine ⟨hd, ?_⟩
-      rw [ladderPre_succ n σ.1.1 σ.1.2 hσ.2]
-      change regLift ⟨ladReg n σ, _⟩ (ladGate n σ) _ = passOpLad n σ.1 _
-      rw [passOpLad, dif_pos hne]
-      rfl
-  · intro z
-    exact SourceDerivTot.unitary_identity (ladReg n) (ladGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (ctrl_ne_tgt n (hk σ hσ.1) hσ.2.1)).inj
-
-
-variable (ψ : HS (QubitD n) (univ : Finset (QubitL n))) (hψ : ‖ψ‖ = 1)
-
-/-- Each stage advances the circuit prefix by a genuine source derivation. -/
-theorem stage_deriv : SourceDerivTot
-    (SourceAssertion.ofAssn
-      (Assn.ofStateFam (fun σ : Store n => iterPre n σ.1.1 ψ)
-        (fun σ => norm_eq_one_of_isUnitary (isUnitary_iterPre n σ.1.1) hψ))
-      (fun σ => True ∧ σ.1.1 < n))
-    ((Prog.unitary 1 (hReg n) (hGate n)).seq (qftSub n))
-    (SourceAssertion.ofAssn
-      (Assn.ofStateFam (fun σ : Store n => iterPre n (σ.1.1 + 1) ψ)
-        (fun σ => norm_eq_one_of_isUnitary (isUnitary_iterPre n (σ.1.1 + 1)) hψ))
-      (fun σ => True ∧ σ.1.1 < n)) := by
-  let v : (Store n) → HS (QubitD n) (univ : Finset (QubitL n)) :=
-    fun σ => passOpH n (σ.1.1, 0) (iterPre n σ.1.1 ψ)
-  have hv σ : ‖v σ‖ = 1 := norm_eq_one_of_isUnitary (isUnitary_passOpH n _)
-    (norm_eq_one_of_isUnitary (isUnitary_iterPre n σ.1.1) hψ)
-  refine SourceDerivTot.seq
-    (B := SourceAssertion.ofAssn (Assn.ofStateFam v hv) (fun σ => True ∧ σ.1.1 < n))
-    (SourceDerivTot.countedRung_fam (hReg n) (hGate n) _ hv
-      (fun σ _ => ⟨(Reg.single _).inj, rfl⟩)) ?_
-  refine SourceDerivTot.conseq (SourceAssertion.entails_refl _)
-    (qftSub_deriv n v hv (fun _ _ => rfl) (fun _ _ => Iff.rfl) (fun _ h => h.2)) ?_
-  apply SourceAssertion.entails_ofAssn
-  · intro _ h; exact h
-  · intro σ hσ
-    apply le_of_eq
-    rw [Assn.ofStateFam_op, Assn.ofStateFam_op, iterPre_succ n σ.1.1 hσ.2]
-    rfl
-
-/-- The source stage loop on an arbitrary input, independent of Fourier identities. -/
-theorem qftIter_deriv : SourceDerivTot
-    (SourceAssertion.ofAssn (Assn.ofState ψ hψ) (fun _ => True)) (qftIter n)
-    (SourceAssertion.ofAssn
-      (Assn.ofState (qftIterOp n ψ)
-        (norm_eq_one_of_isUnitary (isUnitary_qftIterOp n) hψ)) (fun _ => True)) := by
-  refine SourceDerivTot.countedStateChainVar
-    (hv₀ := fun _ => hψ)
-    (hv₁ := fun _ => norm_eq_one_of_isUnitary (isUnitary_qftIterOp n) hψ)
-    (stageCounter n) (fun _ => n)
-    (fun _ => True) (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun k _ => iterPre n k ψ)
-    (fun k _ => norm_eq_one_of_isUnitary (isUnitary_iterPre n k) hψ)
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by rw [iterPre_full])
-    (stage_deriv n ψ hψ) ?_
-  intro z
-  refine SourceDerivTot.seq
-    (SourceDerivTot.unitary_identity (hReg n) (hGate n) _
-      (fun σ _ => (Reg.single (ctrl n σ.1)).inj)) ?_
-  exact QFTClassicalSource.qftSub_preserves n (fun _ _ => Iff.rfl) (fun _ h => h.2.1)
-
-/-- The source reversal loop on an arbitrary unit input. -/
-theorem revCirc_deriv : SourceDerivTot
-    (SourceAssertion.ofAssn (Assn.ofState ψ hψ) (fun _ => True)) (revCirc n)
-    (SourceAssertion.ofAssn
-      (Assn.ofState (revCircOp n ψ)
-        (norm_eq_one_of_isUnitary (isUnitary_revCircOp n) hψ)) (fun _ => True)) := by
-  refine SourceDerivTot.countedStateChainVar
-    (hv₀ := fun _ => hψ)
-    (hv₁ := fun _ => norm_eq_one_of_isUnitary (isUnitary_revCircOp n) hψ)
-    (stageCounter n) (fun _ => n / 2)
-    (fun _ => True) (fun _ _ => Iff.rfl) (fun _ _ => rfl)
-    (fun k _ => revPre n k ψ)
-    (fun k _ => norm_eq_one_of_isUnitary (isUnitary_revPre n k) hψ)
-    (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by rw [revPre_full]) ?_ ?_
-  · simp only [stageCounter, CounterLens.pullbackFst, CounterLens.pullback,
-      StoreLens.fst, CounterLens.fst, Function.comp_def]
-    exact SourceDerivTot.countedRung_fam (swapReg n) (swapGate n) _ _ fun σ hσ => by
-      have hne := ctrl_ne_mir n (σ := σ.1) hσ.2
-      refine ⟨(Reg.pair _ _ hne).inj, ?_⟩
-      rw [show revPre n (σ.1.1 + 1) = passOpSwap n (σ.1.1, 0) ∘ₗ revPre n σ.1.1 from
-        chainPre_finRange_succ _ hσ.2]
-      change regLift ⟨swapReg n σ, _⟩ (swapGate n σ) _ = passOpSwap n σ.1 _
-      rw [passOpSwap, dif_pos hne]
-      rfl
-  · intro z
-    exact SourceDerivTot.unitary_identity (swapReg n) (swapGate n) _ fun σ hσ =>
-      (Reg.pair _ _ (ctrl_ne_mir n (σ := σ.1) hσ.2.1)).inj
-
-/-- Supporting circuit-output triple, built entirely from source constructors. -/
-theorem qftDeriv : SourceDerivTot
-    (SourceAssertion.ofAssn (Assn.ofState ψ hψ) (fun _ => True)) (qftCir n)
-    (SourceAssertion.ofAssn (Assn.ofState (qftCirOp n ψ) (norm_qftCirOp n ψ hψ))
-      (fun _ => True)) :=
-  (qftIter_deriv n ψ hψ).seq (revCirc_deriv n (qftIterOp n ψ)
-    (norm_eq_one_of_isUnitary (isUnitary_qftIterOp n) hψ))
-
-theorem qftValid : validTot (Assn.ofState ψ hψ) (qftCir n)
-    (Assn.ofState (qftCirOp n ψ) (norm_qftCirOp n ψ hψ)) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using (qftDeriv n ψ hψ).sound
-end Qhl.QFTArbitraryClassicalSource
-
 
 namespace Qhl.QFTClassicalSource
 open Finset QFTClassicalTriple
 variable (n : ℕ) [NeZero n]
 /-- The stored-input program on arbitrary quantum inputs, with the independent Fourier target. -/
 theorem qftAllInputDeriv (ψ : HS (QubitD n) (univ : Finset (QubitL n))) (hψ : ‖ψ‖ = 1) :
-    SourceDerivTot
-      (SourceAssertion.ofAssn (Assn.ofState ψ hψ) (fun _ => True)) (qftCir n)
-      (SourceAssertion.ofAssn
+    TotDerivable
+      (CQAssertion.ofAssn (Assn.ofState ψ hψ) (fun _ => True)) (qftCir n)
+      (CQAssertion.ofAssn
         (Assn.ofState ((qftOp n : EndM (QubitD n) (univ : Finset (QubitL n))) ψ)
           (norm_eq_one_of_isUnitary (qftOp n).isUnitary hψ)) (fun _ => True)) := by
-  refine SourceDerivTot.conseq (SourceAssertion.entails_refl _)
-    (QFTArbitraryClassicalSource.qftDeriv n ψ hψ) ?_
-  apply SourceAssertion.entails_ofAssn
-  · intro _ h; exact h
-  · intro σ _
-    exact le_of_eq (QFTCompleteSource.qft_projector_from_triples n ψ)
+  change TotDerivable _ ((QFTTriple.qftCir n).mapStore StoreLens.fst) _
+  exact (QFTCoherentSource.qftDeriv n ψ hψ).withReadOnly
+
+
 end Qhl.QFTClassicalSource
 
 namespace Qhl.QFTClassicalSource
@@ -791,16 +390,16 @@ theorem inputPreservedValid (p : (Fin n → Bool) → Prop) :
       (qftCir n) (Assn.one.mask fun σ => p σ.2) := by
   have h := (inputPreservedDeriv n p).sound
   change validTot
-    (SourceAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) (fun σ => p σ.2)).toAssn
+    (CQAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) (fun σ => p σ.2)).toAssn
     (qftCir n)
-    (SourceAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) (fun σ => p σ.2)).toAssn at h
-  simpa only [SourceAssertion.toAssn_ofAssn] using h
+    (CQAssertion.ofAssn (Assn.one : Assn (Store n) (QubitD n)) (fun σ => p σ.2)).toAssn at h
+  simpa only [CQAssertion.toAssn_ofAssn] using h
 
 /-- The uniform-input semantic export follows from its own source derivation. -/
 theorem qftUniformValid : validTot
     (Assn.ofState (allPlusOn (QubitL n)) (norm_allPlusOn (QubitL n))) (qftCir n)
     (Assn.ofState (allZerosOn (QubitL n)) (norm_allZerosOn (QubitL n))) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true, allPlusA, allZerosA]
+  simpa only [CQAssertion.toAssn_ofAssn_true, allPlusA, allZerosA]
     using (qftUniformDeriv n).sound
 
 /-- The stored-input circuit's arbitrary-input semantic Fourier guarantee. -/
@@ -808,5 +407,38 @@ theorem qftAllInputValid (ψ : HS (QubitD n) (univ : Finset (QubitL n))) (hψ : 
     validTot (Assn.ofState ψ hψ) (qftCir n)
       (Assn.ofState ((qftOp n : EndM (QubitD n) (univ : Finset (QubitL n))) ψ)
         (norm_eq_one_of_isUnitary (qftOp n).isUnitary hψ)) := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using (qftAllInputDeriv n ψ hψ).sound
+  simpa only [CQAssertion.toAssn_ofAssn_true] using (qftAllInputDeriv n ψ hψ).sound
 end Qhl.QFTClassicalSource
+
+namespace Qhl.QFTClassicalTriple
+open Finset
+variable (n : ℕ) [NeZero n]
+
+theorem inputPreservedValid (p : (Fin n → Bool) → Prop) :
+    validTot ((Assn.one : Assn (Store n) (QubitD n)).mask fun σ => p σ.2)
+      (qftCir n) (Assn.one.mask fun σ => p σ.2) := by
+  exact QFTClassicalSource.inputPreservedValid n p
+
+theorem qftValid : validTot (inputAssn n) (qftCir n) (outputAssn n) := by
+  exact QFTClassicalSource.qftValid n
+
+theorem qftUniformValid :
+    validTot (σT := Store n)
+      (Assn.ofState (allPlusOn (QubitL n)) (norm_allPlusOn (QubitL n))) (qftCir n)
+      (Assn.ofState (allZerosOn (QubitL n)) (norm_allZerosOn (QubitL n))) := by
+  exact QFTClassicalSource.qftUniformValid n
+
+theorem qftAllInputValid (ψ : HS (QubitD n) (univ : Finset (QubitL n))) (hψ : ‖ψ‖ = 1) :
+    validTot (σT := Store n) (Assn.ofState ψ hψ) (qftCir n)
+      (Assn.ofState ((qftOp n : EndM (QubitD n) (univ : Finset (QubitL n))) ψ)
+        (norm_eq_one_of_isUnitary (qftOp n).isUnitary hψ)) := by
+  exact QFTClassicalSource.qftAllInputValid n ψ hψ
+
+end Qhl.QFTClassicalTriple
+
+#print axioms Qhl.QFTClassicalSource.qftDeriv
+#print axioms Qhl.QFTClassicalSource.inputPreservedDeriv
+
+#print axioms Qhl.QFTClassicalSource.qftUniformDeriv
+
+#print axioms Qhl.QFTClassicalSource.qftAllInputDeriv

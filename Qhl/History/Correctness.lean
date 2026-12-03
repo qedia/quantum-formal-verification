@@ -33,7 +33,7 @@ variable {σT : Type*}
 
 /-- T-5: a cq-assertion (paper Def 5.1): a classical predicate together with a
 family of effects on the global space. -/
-structure CQAssertion (σT : Type*) {L : Type*} [Fintype L] [DecidableEq L]
+structure TotalCQAssertion (σT : Type*) {L : Type*} [Fintype L] [DecidableEq L]
     (D : L → Type*) [∀ i, Fintype (D i)] [∀ i, DecidableEq (D i)] where
   /-- The classical component. -/
   cls : σT → Prop
@@ -112,19 +112,19 @@ theorem TermH_add_NTH (root : Config σT D) : TermH root + NTH root = (root.mass
 
 /-- Total correctness: the initial expectation is dominated by the
 post-expectation over terminated histories. -/
-def modelsTotH (q : CQAssertion σT D) (P : Prog σT D) (q' : CQAssertion σT D) : Prop :=
+def modelsTotH (q : TotalCQAssertion σT D) (P : Prog σT D) (q' : TotalCQAssertion σT D) : Prop :=
   ∀ s : CQState σT D, q.cls s.cls →
     ENNReal.ofReal (expect q.op s) ≤ PostH (Config.init P s) q'.op
 
 /-- Partial correctness: total correctness with the nontermination quantity as
 slack. -/
-def modelsParH (q : CQAssertion σT D) (P : Prog σT D) (q' : CQAssertion σT D) : Prop :=
+def modelsParH (q : TotalCQAssertion σT D) (P : Prog σT D) (q' : TotalCQAssertion σT D) : Prop :=
   ∀ s : CQState σT D, q.cls s.cls →
     ENNReal.ofReal (expect q.op s)
       ≤ PostH (Config.init P s) q'.op + NTH (Config.init P s)
 
 /-- M9 acceptance: total correctness implies partial correctness. -/
-theorem modelsTotH.modelsParH {q q' : CQAssertion σT D} {P : Prog σT D}
+theorem modelsTotH.modelsParH {q q' : TotalCQAssertion σT D} {P : Prog σT D}
     (h : modelsTotH q P q') : modelsParH q P q' := fun s hs =>
   le_trans (h s hs) le_self_add
 

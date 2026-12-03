@@ -1,68 +1,13 @@
-import Qhl.Logic.Rules
+import Qhl.Logic.Soundness
+import Qhl.Program.FrameParameters
 
 /-!
-# Derived rule: the counted `while` loop
+# Counted-program infrastructure
 
-The canonical bounded loop of `qWhile⁺`,
-
-```
-cnt := 0 ; while cnt < N do BODY ; cnt := cnt + 1 od
-```
-
-packaged as **one derived rule** (`DerivTot.countedWhile`), built
-from (Ax-Ass) for the initialiser and the
-trailing increment, (R-Seq), (R-Conseq), and the combined-premise total-loop extension
-(`DerivTot.whileLoop`) with the ranking function `t σ = n - cnt σ`.  It factors
-the hand-rolled derivation of `Qhl/Examples/ParallelHadamardTriple.lean` into
-the library, so an example discharges a counted loop by supplying only the
-**step family**: a derivation `{J k} BODY {J (k+1)}` (suitably masked) for each
-counter value `k`. This weighted step family does not supply the source rule's
-independent identity-predicate decrease derivation. The helper therefore remains
-an extension; it must not be presented as derived using only the printed loop rule.
-
-The source alternatives `countedWhileSource`, `countedWhile_constSource`, and
-`countedWhileVarSource` take an unranked weighted body derivation and a separate
-identity body derivation. They call `whileLoopSource` with an integer rank and
-its nonnegativity proof. The variable-bound form allows nested loops whose bound
-is read from a different counter. The older interfaces remain available for
-retained developments.
-
-Design decisions:
-
-* **Counter lens.** The counter lives inside an arbitrary classical store
-  `σT` through a `CounterLens` — `get`/`set` with the single law
-  `get (set σ v) = v`.  Instances: `CounterLens.nat` (`σT = ℕ`),
-  `CounterLens.fst`/`CounterLens.snd` (product stores, e.g. `σT = ℕ × ℕ` for a
-  nested loop pair).  The invariant family must be insensitive to counter
-  writes (`hJ : (J k).op (set σ v) = (J k).op σ`) — for the product lenses
-  this is definitional when `J k` reads only the other component.
-
-* **The increment is packaged.**  The step premise concerns `BODY` alone,
-  pre-increment: both endpoints are masked to `get σ = k`; the rule appends
-  the (Ax-Ass) instance for `cnt := cnt + 1` internally.
-
-* **Exit by masking, not saturation.**  The loop invariant is
-  `(Assn.ofFam get J).mask (fun σ => φ σ ∧ get σ ≤ n)`; at a false guard the
-  mask pins `get σ = n`, so the conclusion's postcondition is
-  `(J n).mask (fun σ => φ σ ∧ get σ = n)` with no `∀ k ≥ n, J k = J n`
-  hypothesis.
-
-* **Relativisation `φ` and a store-read bound `N`, for nesting.**  The
-  program's guard reads a bound `N : σT → ℕ` from the store, and the whole
-  rule is stated under a frame predicate `φ` (invariant under counter writes)
-  that pins `N` to a literal `n`.  This is what lets the rule's conclusion be
-  fed back as the step derivation of an **outer** counted loop: instantiating
-  the inner rule at outer counter value `k` with
-  `φ := fun σ => getOuter σ = k ∧ k < nOuter` handles both the
-  outer-counter-dependent inner bound (QFT's ladder) and the vacuous outer
-  ranking values (`φ` false makes every mask false, so the masked
-  entailments close trivially).  The composition is exercised by the toy
-  nested instance in the `CountedWhileTest` namespace below.
-
-The flat corollary `DerivTot.countedWhile_const` (constant bound, `φ = True`)
-is the shape a single loop (parallel Hadamard, QPE's accumulation) consumes;
-`DerivTot.unitary_stepMask` discharges a one-gate step premise by
-(Ax-Uni)+(R-Conseq) from a pointwise entailment under the mask.
+Counter lenses, counted-program syntax, assertion identities, and non-loop
+step helpers. The former backend counted-loop derivation interfaces were
+removed with `validTot.whileLoop`; total loops use the product-store rule in
+`Qhl.Logic.Source.Rules`. The program definitions are unchanged.
 -/
 
 namespace Qhl
@@ -121,6 +66,14 @@ def countedProg (c : CounterLens σT) (N : σT → ℕ) (BODY : Prog σT D) :
   (Prog.assign fun σ => c.set σ 0).seq
     (Prog.while (fun σ => decide (c.get σ < N σ))
       (BODY.seq (Prog.assign fun σ => c.set σ (c.get σ + 1))))
+
+/-- A counted program preserves any parameter untouched by its counter writes
+and body. In nested loops this retains the outer loop's frozen rank. -/
+theorem countedProg_preservesParameters {E : Type*} (c : CounterLens σT)
+    (N : σT → ℕ) (BODY : Prog σT D) (e : σT → E)
+    (hc : ∀ σ k, e (c.set σ k) = e σ) (hp : BODY.PreservesParameters e) :
+    (countedProg c N BODY).PreservesParameters e :=
+  ⟨fun σ => hc σ 0, hp, fun σ => hc σ (c.get σ + 1)⟩
 
 /-! ## Assertion-side helpers -/
 
@@ -191,7 +144,7 @@ end Assn
 
 /-! ## The proof obligations of the derived rule
 
-Internals of `DerivTot.countedWhile`: the guard, the ranking function, the
+Counted-program assertion identities: the guard, the ranking function, the
 masked loop invariant, and the four entailments (R-Conseq) consumes.  They are
 stated over the rule's full hypothesis pack. -/
 
@@ -333,98 +286,27 @@ end Obligations
 
 end CountedWhile
 
-/-! ## The derived rules -/
-
-open CountedWhile in
-/-- **The counted-`while` rule** (derived using the combined-premise extension):
-for a counter lens `c`, a bound `N` read from the store but pinned to the
-literal `n` under the frame predicate `φ`, and an invariant family `J`
-insensitive to counter writes, the step family
-
-`{(J k) ∧ φ ∧ cnt = k ∧ k < n} BODY {(J (k+1)) ∧ φ ∧ cnt = k ∧ k < n}`
-
-derives
-
-`{(J 0) ∧ φ} cnt := 0 ; while cnt < N do BODY ; cnt := cnt + 1 od
-{(J n) ∧ φ ∧ cnt = n}`.
-
-The trailing increment's (Ax-Ass) is packaged here, the ranking function is
-`t σ = n - cnt σ`, and the loop is closed by the combined-premise extension
-(`DerivTot.whileLoop`).  For `k ≥ n` the step masks are everywhere false, so
-a step derivation ending in an axiom — or in this rule's own conclusion,
-relativised through `φ` — discharges them without extra content. -/
-theorem DerivTot.countedWhile (c : CounterLens σT) {N : σT → ℕ} {n : ℕ}
-    {φ : σT → Prop} {J : ℕ → Assn σT D} {BODY : Prog σT D}
-    (hφ : ∀ σ v, φ (c.set σ v) ↔ φ σ)
-    (hN : ∀ σ, φ σ → N σ = n)
-    (hJ : ∀ k σ v, (J k).op (c.set σ v) = (J k).op σ)
-    (hstep : ∀ k, DerivTot ((J k).mask fun σ => φ σ ∧ c.get σ = k ∧ k < n)
-      BODY ((J (k + 1)).mask fun σ => φ σ ∧ c.get σ = k ∧ k < n)) :
-    DerivTot ((J 0).mask φ) (countedProg c N BODY)
-      ((J n).mask fun σ => φ σ ∧ c.get σ = n) :=
-  DerivTot.conseq (entry_le hφ hJ)
-    (DerivTot.seq (DerivTot.assign _ (inv c n φ J))
-      (DerivTot.whileLoop (rank c n) fun m =>
-        DerivTot.seq
-          (DerivTot.conseq (front_le hN m) (hstep (n - m)) (back_le hφ hJ m))
-          (DerivTot.assign _ ((inv c n φ J).mask fun σ => rank c n σ < m))))
-    (exit_le hN)
-
-/-- The counted-`while` rule for a flat loop: literal bound, no frame
-predicate.  The step family is
-
-`{(J k) ∧ cnt = k ∧ k < n} BODY {(J (k+1)) ∧ cnt = k ∧ k < n}`
-
-and the conclusion is
-`{J 0} cnt := 0 ; while cnt < n do BODY ; cnt := cnt + 1 od
-{(J n) ∧ cnt = n}`. -/
-theorem DerivTot.countedWhile_const (c : CounterLens σT) {n : ℕ}
-    {J : ℕ → Assn σT D} {BODY : Prog σT D}
-    (hJ : ∀ k σ v, (J k).op (c.set σ v) = (J k).op σ)
-    (hstep : ∀ k, DerivTot ((J k).mask fun σ => c.get σ = k ∧ k < n)
-      BODY ((J (k + 1)).mask fun σ => c.get σ = k ∧ k < n)) :
-    DerivTot (J 0) (countedProg c (fun _ => n) BODY)
-      ((J n).mask fun σ => c.get σ = n) := by
-  have h := DerivTot.countedWhile (φ := fun _ => True) (N := fun _ => n) c
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl) hJ
-    (fun k => DerivTot.conseq
-      (Assn.mask_le_mask (A := J k) (B := J k)
-        (φ := fun σ => True ∧ c.get σ = k ∧ k < n)
-        (ψ := fun σ => c.get σ = k ∧ k < n)
-        (fun _ hσ => hσ.2) (fun _ _ => le_rfl))
-      (hstep k)
-      (Assn.mask_le_mask (A := J (k + 1)) (B := J (k + 1))
-        (φ := fun σ => c.get σ = k ∧ k < n)
-        (ψ := fun σ => True ∧ c.get σ = k ∧ k < n)
-        (fun _ hσ => ⟨trivial, hσ⟩) (fun _ _ => le_rfl)))
-  refine DerivTot.conseq (fun σ => ?_) h (fun σ => ?_)
-  · exact le_of_eq (Assn.mask_op_of_pos trivial).symm
-  · by_cases hn : c.get σ = n
-    · exact le_of_eq
-        (by rw [Assn.mask_op_of_pos ⟨trivial, hn⟩,
-          Assn.mask_op_of_pos (A := J n) (φ := fun σ => c.get σ = n)
-            (σ := σ) hn])
-    · exact Assn.op_zero_le (Assn.mask_op_of_neg fun hc => hn hc.2)
+/-! ## Non-loop step helpers -/
 
 /-- Discharge a one-gate step premise of the counted-`while` rule by
 (Ax-Uni)+(R-Conseq): it suffices to check the transformed effect where the
 step mask holds. -/
-theorem DerivTot.unitary_stepMask {k : ℕ} (r : RegExpr σT L k)
+theorem validTot.unitary_stepMask {k : ℕ} (r : RegExpr σT L k)
     (U : ∀ σ, UnitaryOp (TSpace D (r σ))) {A B : Assn σT D} {φ : σT → Prop}
     (h : ∀ σ, φ σ → A.op σ ≤ ((B.mask φ).unitaryPre r U).op σ) :
-    DerivTot (A.mask φ) (.unitary k r U) (B.mask φ) :=
-  DerivTot.conseq (Assn.mask_le_of_imp_le h)
-    (DerivTot.unitary r U (B.mask φ)) (Assn.le_refl' _)
+    validTot (A.mask φ) (.unitary k r U) (B.mask φ) :=
+  validTot_conseq (Assn.mask_le_of_imp_le h)
+    (validTot_unitary r U (B.mask φ)) (Assn.le_refl' _)
 
 /-- A unitary preserves an identity assertion masked by a classical predicate.
 Only register distinctness on that predicate is required. -/
-theorem DerivTot.unitary_identityMask {k : ℕ} (r : RegExpr σT L k)
+theorem validTot.unitary_identityMask {k : ℕ} (r : RegExpr σT L k)
     (U : ∀ σ, UnitaryOp (TSpace D (r σ))) (φ : σT → Prop)
     (hd : ∀ σ, φ σ → Function.Injective (r σ)) :
-    DerivTot ((Assn.one : Assn σT D).mask φ) (.unitary k r U)
+    validTot ((Assn.one : Assn σT D).mask φ) (.unitary k r U)
       (Assn.one.mask φ) := by
-  refine DerivTot.conseq (Assn.mask_le_of_imp_le ?_)
-    (DerivTot.unitary r U _) (Assn.le_refl' _)
+  refine validTot_conseq (Assn.mask_le_of_imp_le ?_)
+    (validTot_unitary r U _) (Assn.le_refl' _)
   intro σ hσ
   refine Assn.le_op_of_eq_one ?_
   rw [Assn.unitaryPre_op_of_dist _ r U (hd σ hσ), Assn.mask_op_of_pos hσ,
@@ -432,271 +314,37 @@ theorem DerivTot.unitary_identityMask {k : ℕ} (r : RegExpr σT L k)
   exact (isUnitary_regLift ⟨r σ, hd σ hσ⟩ (U σ)).1
 
 /-- Identity-mask preservation for a unitary, with an implicit predicate. -/
-theorem DerivTot.unitary_identity_mask {k : ℕ} {φ : σT → Prop}
+theorem validTot.unitary_identity_mask {k : ℕ} {φ : σT → Prop}
     (r : RegExpr σT L k) (U : ∀ σ, UnitaryOp (TSpace D (r σ)))
     (hdist : ∀ σ, φ σ → Function.Injective (r σ)) :
-    DerivTot ((Assn.one : Assn σT D).mask φ) (.unitary k r U)
+    validTot ((Assn.one : Assn σT D).mask φ) (.unitary k r U)
       (Assn.one.mask φ) :=
-  DerivTot.unitary_identityMask r U φ hdist
-
-open CountedWhile in
-/-- Counted iteration derived from the source total-loop constructor.
-The weighted body premise uses the family at the current counter; the separate
-identity premise preserves the classical frame and counter on every input. -/
-theorem DerivTot.countedWhileSource (c : CounterLens σT) {N : σT → ℕ} {n : ℕ}
-    {φ : σT → Prop} {J : ℕ → Assn σT D} {BODY : Prog σT D}
-    (hφ : ∀ σ v, φ (c.set σ v) ↔ φ σ)
-    (hN : ∀ σ, φ σ → N σ = n)
-    (hJ : ∀ k σ v, (J k).op (c.set σ v) = (J k).op σ)
-    (hstep : DerivTot ((Assn.ofFam c.get J).mask fun σ => φ σ ∧ c.get σ < n)
-      BODY ((Assn.ofFam c.get (fun k => J (k + 1))).mask
-        fun σ => φ σ ∧ c.get σ < n))
-    (hidentity : ∀ k, DerivTot ((Assn.one : Assn σT D).mask
-        fun σ => φ σ ∧ c.get σ = k ∧ k < n)
-      BODY (Assn.one.mask fun σ => φ σ ∧ c.get σ = k ∧ k < n)) :
-    DerivTot ((J 0).mask φ) (countedProg c N BODY)
-      ((J n).mask fun σ => φ σ ∧ c.get σ = n) := by
-  have hi : DerivTot ((inv c n φ J).mand (loopGuard c N))
-      (BODY.seq (.assign fun σ => c.set σ (c.get σ + 1))) (inv c n φ J) := by
-    refine DerivTot.seq (DerivTot.conseq ?_ hstep ?_) (DerivTot.assign _ _)
-    · intro σ
-      by_cases hg : loopGuard c N σ = true
-      · rw [Assn.mand_op_of_true hg]
-        by_cases hσ : φ σ ∧ c.get σ ≤ n
-        · have hlt : c.get σ < n := by
-            have hg : c.get σ < N σ := by simpa [loopGuard] using hg
-            simpa [hN σ hσ.1] using hg
-          change ((Assn.ofFam c.get J).mask _).op σ ≤ _
-          rw [Assn.mask_op_of_pos (φ := fun σ => φ σ ∧ c.get σ ≤ n) hσ,
-            Assn.mask_op_of_pos (φ := fun σ => φ σ ∧ c.get σ < n) ⟨hσ.1, hlt⟩]
-        · exact Assn.op_zero_le (Assn.mask_op_of_neg hσ)
-      · exact Assn.op_zero_le (Assn.mand_op_of_false (by simpa using hg))
-    · apply Assn.mask_le_of_imp_le
-      intro σ hσ
-      rw [Assn.comp_op]
-      change (J (c.get σ + 1)).op σ ≤
-        ((Assn.ofFam c.get J).mask fun τ => φ τ ∧ c.get τ ≤ n).op _
-      rw [Assn.mask_op_of_pos ⟨(hφ σ _).mpr hσ.1, by rw [c.get_set]; omega⟩,
-        Assn.ofFam_op, c.get_set, hJ]
-  have hr (z : Int) : DerivTot ((Assn.one : Assn σT D).mask fun σ =>
-      (φ σ ∧ c.get σ ≤ n) ∧ loopGuard c N σ = true ∧ (rank c n σ : Int) = z)
-      (BODY.seq (.assign fun σ => c.set σ (c.get σ + 1)))
-      (Assn.one.mask fun σ => (rank c n σ : Int) < z) := by
-    refine DerivTot.seq (DerivTot.conseq ?_ (hidentity (n - z.toNat)) ?_)
-      (DerivTot.assign _ _)
-    · apply Assn.mask_le_mask (A := (Assn.one : Assn σT D))
-        (B := Assn.one) _ (fun _ _ => le_rfl)
-      intro σ hσ
-      have hg : c.get σ < n := by
-        have hg : c.get σ < N σ := by simpa [loopGuard] using hσ.2.1
-        simpa [hN σ hσ.1.1] using hg
-      have he := hσ.2.2
-      simp only [rank] at he
-      exact ⟨hσ.1.1, by omega, by omega⟩
-    · apply Assn.mask_le_of_imp_le
-      intro σ hσ
-      rw [Assn.comp_op, Assn.mask_op_of_pos (by
-        simp only [rank, c.get_set]
-        omega)]
-      exact le_rfl
-  exact DerivTot.conseq (entry_le hφ hJ)
-    (DerivTot.seq (DerivTot.assign _ _)
-      (DerivTot.whileLoopSource (A := Assn.ofFam c.get J)
-        (φ := fun σ => φ σ ∧ c.get σ ≤ n) (fun σ => (rank c n σ : Int))
-        (fun _ _ => Int.natCast_nonneg _) hi hr)) (exit_le hN)
-
-/-- The source counted-loop rule with a constant bound and no frame predicate. -/
-theorem DerivTot.countedWhile_constSource (c : CounterLens σT) {n : ℕ}
-    {J : ℕ → Assn σT D} {BODY : Prog σT D}
-    (hJ : ∀ k σ v, (J k).op (c.set σ v) = (J k).op σ)
-    (hstep : DerivTot ((Assn.ofFam c.get J).mask fun σ => c.get σ < n)
-      BODY ((Assn.ofFam c.get (fun k => J (k + 1))).mask fun σ => c.get σ < n))
-    (hidentity : ∀ k, DerivTot ((Assn.one : Assn σT D).mask
-        fun σ => c.get σ = k ∧ k < n)
-      BODY (Assn.one.mask fun σ => c.get σ = k ∧ k < n)) :
-    DerivTot (J 0) (countedProg c (fun _ => n) BODY)
-      ((J n).mask fun σ => c.get σ = n) := by
-  have h := DerivTot.countedWhileSource (φ := fun _ => True) (N := fun _ => n) c
-    (fun _ _ => Iff.rfl) (fun _ _ => rfl) hJ
-    (by simpa only [true_and] using hstep)
-    (fun k => by simpa only [true_and] using hidentity k)
-  have ht : (J 0).mask (fun _ => True) = J 0 := by ext σ; simp
-  simpa only [true_and, ht] using h
+  validTot.unitary_identityMask r U φ hdist
 
 /-- Assignment preserves an identity mask when its update preserves the
 classical predicate. -/
-theorem DerivTot.assign_identityMask (f : σT → σT) (φ : σT → Prop)
+theorem validTot.assign_identityMask (f : σT → σT) (φ : σT → Prop)
     (hφ : ∀ σ, φ σ → φ (f σ)) :
-    DerivTot ((Assn.one : Assn σT D).mask φ) (.assign f) (Assn.one.mask φ) := by
-  refine DerivTot.conseq (Assn.mask_le_of_imp_le ?_) (DerivTot.assign f _)
+    validTot ((Assn.one : Assn σT D).mask φ) (.assign f) (Assn.one.mask φ) := by
+  refine validTot_conseq (Assn.mask_le_of_imp_le ?_) (validTot_assign f _)
     (Assn.le_refl' _)
   intro σ hσ
   rw [Assn.comp_op, Assn.mask_op_of_pos (hφ σ hσ)]
   exact le_rfl
 
-/-- The source counted-loop rule for a bound read from the store. The body
-preserves the identity assertion at each integer value of the remaining count. -/
-theorem DerivTot.countedWhileVarSource (c : CounterLens σT) {N : σT → ℕ}
-    {φ : σT → Prop} {J : ℕ → Assn σT D} {BODY : Prog σT D}
-    (hφ : ∀ σ v, φ (c.set σ v) ↔ φ σ)
-    (hN : ∀ σ v, N (c.set σ v) = N σ)
-    (hJ : ∀ k σ v, (J k).op (c.set σ v) = (J k).op σ)
-    (hstep : DerivTot ((Assn.ofFam c.get J).mask fun σ => φ σ ∧ c.get σ < N σ)
-      BODY ((Assn.ofFam c.get (fun k => J (k + 1))).mask
-        fun σ => φ σ ∧ c.get σ < N σ))
-    (hidentity : ∀ z : Int, DerivTot ((Assn.one : Assn σT D).mask
-        fun σ => φ σ ∧ c.get σ < N σ ∧ ((N σ - c.get σ : ℕ) : Int) = z)
-      BODY (Assn.one.mask
-        fun σ => φ σ ∧ c.get σ < N σ ∧ ((N σ - c.get σ : ℕ) : Int) = z)) :
-    DerivTot ((J 0).mask φ) (countedProg c N BODY)
-      ((Assn.ofFam N J).mask fun σ => φ σ ∧ c.get σ = N σ) := by
-  let I : Assn σT D := (Assn.ofFam c.get J).mask fun σ => φ σ ∧ c.get σ ≤ N σ
-  let b := CountedWhile.loopGuard c N
-  let t : σT → Int := fun σ => (N σ - c.get σ : ℕ)
-  have hi : DerivTot (I.mand b)
-      (BODY.seq (.assign fun σ => c.set σ (c.get σ + 1))) I := by
-    refine DerivTot.seq (DerivTot.conseq ?_ hstep ?_) (DerivTot.assign _ _)
-    · intro σ
-      by_cases hg : b σ = true
-      · rw [Assn.mand_op_of_true hg]
-        have hlt : c.get σ < N σ := by simpa [b, CountedWhile.loopGuard] using hg
-        by_cases hσ : φ σ ∧ c.get σ ≤ N σ
-        · change ((Assn.ofFam c.get J).mask _).op σ ≤ _
-          rw [Assn.mask_op_of_pos (φ := fun σ => φ σ ∧ c.get σ ≤ N σ) hσ,
-            Assn.mask_op_of_pos (φ := fun σ => φ σ ∧ c.get σ < N σ) ⟨hσ.1, hlt⟩]
-        · exact Assn.op_zero_le (Assn.mask_op_of_neg hσ)
-      · exact Assn.op_zero_le (Assn.mand_op_of_false (by simpa using hg))
-    · apply Assn.mask_le_of_imp_le
-      intro σ hσ
-      rw [Assn.comp_op]
-      change (J (c.get σ + 1)).op σ ≤
-        ((Assn.ofFam c.get J).mask fun τ => φ τ ∧ c.get τ ≤ N τ).op _
-      rw [Assn.mask_op_of_pos ⟨(hφ σ _).mpr hσ.1, by rw [c.get_set, hN]; omega⟩,
-        Assn.ofFam_op, c.get_set, hJ]
-  have hr (z : Int) : DerivTot ((Assn.one : Assn σT D).mask fun σ =>
-      (φ σ ∧ c.get σ ≤ N σ) ∧ b σ = true ∧ t σ = z)
-      (BODY.seq (.assign fun σ => c.set σ (c.get σ + 1)))
-      (Assn.one.mask fun σ => t σ < z) := by
-    refine DerivTot.seq (DerivTot.conseq ?_ (hidentity z) ?_) (DerivTot.assign _ _)
-    · apply Assn.mask_le_mask (A := (Assn.one : Assn σT D))
-        (B := Assn.one) _ (fun _ _ => le_rfl)
-      intro σ hσ
-      exact ⟨hσ.1.1, by simpa [b, CountedWhile.loopGuard] using hσ.2.1, hσ.2.2⟩
-    · apply Assn.mask_le_of_imp_le
-      intro σ hσ
-      rw [Assn.comp_op, Assn.mask_op_of_pos (by
-        simp only [t, c.get_set, hN]
-        omega)]
-      exact le_rfl
-  refine DerivTot.conseq ?_
-    (DerivTot.seq (DerivTot.assign _ I)
-      (DerivTot.whileLoopSource (A := Assn.ofFam c.get J)
-        (φ := fun σ => φ σ ∧ c.get σ ≤ N σ) t
-        (fun _ _ => Int.natCast_nonneg _) hi hr)) ?_
-  · apply Assn.mask_le_of_imp_le
-    intro σ hσ
-    rw [Assn.comp_op]
-    change (J 0).op σ ≤
-      ((Assn.ofFam c.get J).mask fun τ => φ τ ∧ c.get τ ≤ N τ).op _
-    rw [Assn.mask_op_of_pos ⟨(hφ σ 0).mpr hσ, by rw [c.get_set]; exact Nat.zero_le _⟩,
-      Assn.ofFam_op, c.get_set, hJ]
-  · intro σ
-    change (I.mandNot b).op σ ≤ _
-    by_cases hg : b σ = true
-    · exact Assn.op_zero_le (Assn.mandNot_op_of_true hg)
-    · rw [Assn.mandNot_op_of_false (b := b) (by simpa using hg)]
-      by_cases hσ : φ σ ∧ c.get σ ≤ N σ
-      · have he : c.get σ = N σ := by
-          have hge : ¬ c.get σ < N σ := by simpa [b, CountedWhile.loopGuard] using hg
-          omega
-        change ((Assn.ofFam c.get J).mask _).op σ ≤ _
-        rw [Assn.mask_op_of_pos (φ := fun σ => φ σ ∧ c.get σ ≤ N σ) hσ,
-          Assn.mask_op_of_pos (φ := fun σ => φ σ ∧ c.get σ = N σ) ⟨hσ.1, he⟩,
-          Assn.ofFam_op, Assn.ofFam_op, he]
-      · exact Assn.op_zero_le (Assn.mask_op_of_neg hσ)
+/-! ## Retained nested counted-program syntax
 
-/-- A source-derived counted loop preserves an identity assertion on its
-classical frame, when its body preserves that frame and the counter masks. -/
-theorem DerivTot.countedIdentitySource (c : CounterLens σT) {N : σT → ℕ} {n : ℕ}
-    {φ : σT → Prop} {BODY : Prog σT D}
-    (hφ : ∀ σ v, φ (c.set σ v) ↔ φ σ)
-    (hN : ∀ σ, φ σ → N σ = n)
-    (hbody : DerivTot ((Assn.one : Assn σT D).mask fun σ => φ σ ∧ c.get σ < n)
-      BODY (Assn.one.mask fun σ => φ σ ∧ c.get σ < n))
-    (hrank : ∀ k, DerivTot ((Assn.one : Assn σT D).mask
-        fun σ => φ σ ∧ c.get σ = k ∧ k < n)
-      BODY (Assn.one.mask fun σ => φ σ ∧ c.get σ = k ∧ k < n)) :
-    DerivTot ((Assn.one : Assn σT D).mask φ) (countedProg c N BODY)
-      (Assn.one.mask φ) := by
-  have h := DerivTot.countedWhileSource c (J := fun _ => (Assn.one : Assn σT D))
-    hφ hN (fun _ _ _ => rfl) hbody hrank
-  exact DerivTot.conseq (Assn.le_refl' _) h
-    (Assn.mask_le_mask (fun _ h => h.1) (fun _ _ => le_rfl))
-
-/-- Identity-frame preservation for a source-derived counted loop whose bound
-is read from the store. -/
-theorem DerivTot.countedIdentityVarSource (c : CounterLens σT) {N : σT → ℕ}
-    {φ : σT → Prop} {BODY : Prog σT D}
-    (hφ : ∀ σ v, φ (c.set σ v) ↔ φ σ)
-    (hN : ∀ σ v, N (c.set σ v) = N σ)
-    (hbody : DerivTot ((Assn.one : Assn σT D).mask fun σ => φ σ ∧ c.get σ < N σ)
-      BODY (Assn.one.mask fun σ => φ σ ∧ c.get σ < N σ))
-    (hrank : ∀ z : Int, DerivTot ((Assn.one : Assn σT D).mask
-        fun σ => φ σ ∧ c.get σ < N σ ∧ ((N σ - c.get σ : ℕ) : Int) = z)
-      BODY (Assn.one.mask
-        fun σ => φ σ ∧ c.get σ < N σ ∧ ((N σ - c.get σ : ℕ) : Int) = z)) :
-    DerivTot ((Assn.one : Assn σT D).mask φ) (countedProg c N BODY)
-      (Assn.one.mask φ) := by
-  have h := DerivTot.countedWhileVarSource c (J := fun _ => (Assn.one : Assn σT D))
-    hφ hN (fun _ _ _ => rfl) hbody hrank
-  exact DerivTot.conseq (Assn.le_refl' _) h
-    (Assn.mask_le_mask (fun _ h => h.1) (fun _ _ => le_rfl))
-
-/-! ## Composition test: two nested counted loops
-
-Not an example (no program-specific content) — the witness that the rule's
-conclusion feeds back as the step derivation of an outer counted loop, with
-the inner bound read from the outer counter.  Store `σT = ℕ × ℕ`: the outer
-counter is the left component, the inner counter the right, the inner bound
-is the current outer counter value, both bodies `skip`, the invariant a
-store-constant assertion.  `#print axioms CountedWhileTest.toyDeriv` reports
-`[propext, Classical.choice, Quot.sound]`. -/
+The former backend derivations of this program were removed with the backend
+loop rule. The program definition is retained without a derivability claim.
+-/
 
 namespace CountedWhileTest
-
-variable (A : Assn (ℕ × ℕ) D) (hA : ∀ σ τ : ℕ × ℕ, A.op σ = A.op τ)
 
 /-- Two nested counted loops of `skip`s; the inner bound is the outer
 counter. -/
 def toyProg (n : ℕ) : Prog (ℕ × ℕ) D :=
   countedProg (.fst ℕ) (fun _ => n)
     (countedProg (.snd ℕ) (fun σ => σ.1) .skip)
-
-include hA in
-/-- The inner loop, derived at outer counter value `k`: the main rule with
-frame predicate `φ σ = (σ.1 = k ∧ k < n)`, which pins the store-read inner
-bound to the literal `k`. -/
-theorem innerDeriv (n k : ℕ) :
-    DerivTot (A.mask fun σ => σ.1 = k ∧ k < n)
-      (countedProg (.snd ℕ) (fun σ : ℕ × ℕ => σ.1) .skip)
-      (A.mask fun σ => (σ.1 = k ∧ k < n) ∧ σ.2 = k) :=
-  DerivTot.countedWhile (CounterLens.snd ℕ) (n := k)
-    (φ := fun σ => σ.1 = k ∧ k < n) (J := fun _ => A)
-    (fun _ _ => Iff.rfl) (fun _ hσ => hσ.1) (fun _ _ _ => hA _ _)
-    (fun _ => DerivTot.skip _)
-
-include hA in
-/-- The nested composition: the outer loop consumes `innerDeriv` as its step
-derivation, adjusted by one (R-Conseq). -/
-theorem toyDeriv (n : ℕ) :
-    DerivTot A (toyProg n) (A.mask fun σ => σ.1 = n) :=
-  DerivTot.countedWhile_const (CounterLens.fst ℕ) (J := fun _ => A)
-    (fun _ _ _ => hA _ _)
-    (fun k => DerivTot.conseq (Assn.le_refl' _) (innerDeriv A hA n k)
-      (Assn.mask_le_mask (A := A) (B := A)
-        (φ := fun σ => (σ.1 = k ∧ k < n) ∧ σ.2 = k)
-        (ψ := fun σ => σ.1 = k ∧ k < n)
-        (fun _ hσ => hσ.1) (fun _ _ => le_rfl)))
 
 end CountedWhileTest
 

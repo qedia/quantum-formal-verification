@@ -1,4 +1,5 @@
-import Qhl.Logic.Source.BasicDerived
+import Qhl.Logic.Syntax.StateRules
+import Qhl.Logic.Syntax.TwoQubitState
 import Qhl.Logic.Soundness
 import Qhl.Gate.Qubit
 import Qhl.Register.Qubits
@@ -8,14 +9,14 @@ import Qhl.Register.TwoQubits
 /-! # The Bell-state triple
 
 The Bell program `q₀ *= H; (q₀,q₁) *= CNOT` over the two-qubit world
-`L = Bool`, and its triple in `QHL⁺_tot`:
+`L = Bool`, and its triple in `Qhl⁺_tot`:
 
 ```
 ⊢ₜ { ∣00⟩ }  q₀ *= H; (q₀,q₁) *= CNOT  { ∣Φ⁺⟩ },    ∣Φ⁺⟩ = 2^{-1/2}(∣00⟩ + ∣11⟩).
 ```
 
 The derivation mirrors the program: **two** (Ax-Uni)+(R-Conseq) steps — one
-call to the library's pure-state rule `DerivTot.unitary_state` per gate (CoqQ
+call to the library's pure-state rule `QuantumPredicate.unitary_stateFormula` per gate (CoqQ
 `AxV_UT`, `qhl.v:1623`) — joined by (R-Seq). The only obligations are the two
 action facts `H∣0⟩ ⊗ ∣0⟩ = ∣+⟩ ⊗ ∣0⟩` and `CNOT (∣+⟩ ⊗ ∣0⟩) = ∣Φ⁺⟩`,
 discharged by the library bridges: the one-site gate collapse `gateAt_prodV`
@@ -29,12 +30,12 @@ The triple is genuine and non-vacuous: the precondition is the unit vector
 unit vector `∣Φ⁺⟩` (`bellVec_deltav` pins `2^{-1/2}(∣00⟩ + ∣11⟩)` in delta
 form). Both assertions are the projector *effects* `∣v⟩⟨v∣` (`Assn.ofState`) —
 kets name rank-1 quantum predicates on density operators — and `bellValid` runs
-`bellStateDeriv` through soundness: the expectation of `∣00⟩⟨00∣` in **any**
+`bellFormulaDeriv` through soundness: the expectation of `∣00⟩⟨00∣` in **any**
 input density operator bounds the terminal expectation of `∣Φ⁺⟩⟨Φ⁺∣`. -/
 
 namespace Qhl.BellProgram
 
-open Qhl TwoQubits Finset
+open Qhl TwoQubits Finset Syntax
 
 /-! ## §1. The fixture: two qubit cells, one classical state -/
 
@@ -144,18 +145,69 @@ noncomputable def Pbell : Assn Unit D := Assn.ofState bellVec norm_bellVec
 
 @[simp] theorem Pbell_op (σ : Unit) : Pbell.op σ = outerLM bellVec bellVec := rfl
 
-/-- **The Bell triple**: `{∣00⟩⟨00∣} q₀ *= H; (q₀,q₁) *= CNOT {∣Φ⁺⟩⟨Φ⁺∣}` is
-derivable in `QHL⁺_tot` — one `DerivTot.unitary_state` call per gate (each is
-(Ax-Uni)+(R-Conseq), CoqQ `AxV_UT`), joined by (R-Seq). -/
-theorem bellStateDeriv : DerivTot P00 bellProg Pbell :=
-  DerivTot.seq
-    (DerivTot.unitary_state regH (gateH ()) norm_ket00 (norm_gv_qplus norm_q0) KH_ket00)
-    (DerivTot.unitary_state regC (gateC ()) (norm_gv_qplus norm_q0) norm_bellVec KC_plus)
+/-- The input and intermediate product predicates retain their tensor structure. -/
+noncomputable abbrev inputFormula : Syntax.AssertionFormula Unit D :=
+  ⟨.truth, fun _ => univ,
+    .state (Syntax.FormalState.pairState (fun _ => q0) (fun _ => q0))⟩
 
-/-- **The Bell triple, semantically** — `bellStateDeriv` through soundness: for
-**every** input density operator, the expectation of `∣00⟩⟨00∣` bounds the
-terminal expectation of `∣Φ⁺⟩⟨Φ⁺∣`. -/
-theorem bellValid : validTot P00 bellProg Pbell := bellStateDeriv.sound
+/-- The intermediate cut is explicitly a tensor containing a coherent sum.
+Its description is independent of the Hadamard gate and its action theorem. -/
+noncomputable abbrev middleState : Syntax.FormalState Unit D (fun _ => univ) :=
+  FormalState.pair
+    (.superposition (fun _ => (Real.sqrt 2 : ℂ)⁻¹) (fun _ => (Real.sqrt 2 : ℂ)⁻¹)
+      (FormalState.localVector false (fun _ => fam q0 q0))
+      (FormalState.localVector false (fun _ => fam q1 q0)))
+    (FormalState.localVector true (fun _ => fam q0 q0))
+
+noncomputable abbrev middleFormula : Syntax.AssertionFormula Unit D :=
+  ⟨.truth, fun _ => univ, .state middleState⟩
+
+theorem middleState_eval (s : Unit) : middleState.eval s = gv qplus q0 := by
+  unfold middleState
+  simp [gv_qplus_q0]
+  exact (smul_add _ _ _).symm
+
+/-- A coherent sum of two product states, not an atom containing the Bell effect. -/
+noncomputable abbrev outputState : Syntax.FormalState Unit D (fun _ => univ) :=
+  .superposition (fun _ => (Real.sqrt 2 : ℂ)⁻¹) (fun _ => (Real.sqrt 2 : ℂ)⁻¹)
+    (Syntax.FormalState.pairState (fun _ => q0) (fun _ => q0))
+    (Syntax.FormalState.pairState (fun _ => q1) (fun _ => q1))
+
+noncomputable abbrev outputFormula : Syntax.AssertionFormula Unit D :=
+  ⟨.truth, fun _ => univ, .state outputState⟩
+
+theorem outputState_eval (s : Unit) : outputState.eval s = bellVec := by
+  unfold outputState
+  simp [bellVec]
+  exact (smul_add _ _ _).symm
+
+/-- Both gate steps use the structured formulas and the local gate-action lemmas. -/
+theorem bellFormulaDeriv :
+    TotDerivable inputFormula.toSource bellProg outputFormula.toSource := by
+  apply TotDerivable.seq (B := middleFormula.toSource)
+  · apply QuantumPredicate.unitary_stateFormula rH gateH _ _
+      .truth (fun s _ => distH s)
+    intro s _
+    simpa only [FormalState.eval_pairState, middleState_eval, ket00_gv, rH, RegExpr.const]
+      using KH_ket00
+  · apply QuantumPredicate.unitary_stateFormula rC gateC _ _
+      .truth (fun s _ => distC s)
+    intro s _
+    simpa only [middleState_eval, outputState_eval, rC, RegExpr.const] using KC_plus
+
+/-- **The Bell triple, semantically**: for every input density operator, the
+expectation of `∣00⟩⟨00∣` bounds the terminal expectation of `∣Φ⁺⟩⟨Φ⁺∣`.
+The projector characterization is derived only at this soundness boundary. -/
+theorem bellValid : validTot P00 bellProg Pbell := by
+  have h := bellFormulaDeriv
+  change TotDerivable (inputFormula.quantum.toSource (fun _ => True)) _
+    (outputFormula.quantum.toSource (fun _ => True)) at h
+  rw [FormalState.toSource_eq_of_eval _ (fun _ => ket00) (fun _ => norm_ket00)
+      (by intro s; simp) (fun _ => by simp only [FormalState.eval_pairState, ket00_gv]),
+    FormalState.toSource_eq_of_eval _ (fun _ => bellVec) (fun _ => norm_bellVec)
+      (by intro s; unfold outputState; simp) outputState_eval] at h
+  simpa only [CQAssertion.toAssn_ofAssn_true, P00, Pbell, Assn.ofStateFam, Assn.ofState]
+    using h.sound
 
 /-! ## §5. Non-vacuity: both endpoints pinned to their basis (delta) forms -/
 
@@ -177,31 +229,5 @@ theorem bellVec_deltav :
 
 end Qhl.BellProgram
 
-#print axioms Qhl.BellProgram.bellStateDeriv
+#print axioms Qhl.BellProgram.bellFormulaDeriv
 #print axioms Qhl.BellProgram.bellValid
-
-/-! # Bell preparation through the source derivation constructors -/
-
-namespace Qhl.BellProgram
-
-open TwoQubits
-
-/-- The original Bell program and projector predicates, with the paper's
-classical condition `True` and everywhere-defined quantum predicates. -/
-theorem bellSourceDeriv :
-    SourceDerivTot (SourceAssertion.ofAssn P00 (fun _ => True)) bellProg
-      (SourceAssertion.ofAssn Pbell (fun _ => True)) :=
-  SourceDerivTot.seq
-    (SourceDerivTot.unitary_state regH (gateH ()) norm_ket00
-      (norm_gv_qplus norm_q0) KH_ket00)
-    (SourceDerivTot.unitary_state regC (gateC ()) (norm_gv_qplus norm_q0)
-      norm_bellVec KC_plus)
-
-/-- The exact original Bell semantic triple, obtained from its source proof. -/
-theorem bellSourceValid : validTot P00 bellProg Pbell := by
-  simpa only [SourceAssertion.toAssn_ofAssn_true] using bellSourceDeriv.sound
-
-end Qhl.BellProgram
-
-#print axioms Qhl.BellProgram.bellSourceDeriv
-#print axioms Qhl.BellProgram.bellSourceValid

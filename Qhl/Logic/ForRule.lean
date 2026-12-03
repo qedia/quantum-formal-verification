@@ -1,9 +1,9 @@
-import Qhl.Logic.Rules
+import Qhl.Logic.Soundness
 import Qhl.Program.For
 import Qhl.HSpace.LocalGate
 
 /-!
-# The `for`-loop rules of `QHL⁺_tot`
+# The `for`-loop rules of `Qhl⁺_tot`
 
 CoqQ proves its `for` loops **inside the library**, by unrolling the
 `\big[seqc_/skip_]` fold with `big_nil`/`big_cons`, so that an example never
@@ -11,12 +11,12 @@ performs an induction over the loop: `AxV_UTFP_seq`
 (`example/coqq_paper/qhl.v:2146`) and its corollaries `AxV_UTFP`
 (`qhl.v:2159`), `AxV_UTFP_tuple`, `AxV_UTFP_ffun`. This file is that layer.
 
-* `DerivTot.forProg` — the **seq-unroll skeleton** (the induction of CoqQ's
+* `validTot.forProg` — the **seq-unroll skeleton** (the induction of CoqQ's
   `AxV_UTFP_seq`, isolated): for any body family and any precondition
-  transformer discharging each body, the `for` fold is derivable with the fold
+  transformer discharging each body, the `for` fold is semantically valid with the fold
   of the transformers as precondition. Nothing quantum happens here: (Ax-Ski)
   at the empty list, (R-Seq) at a cons.
-* `DerivTot.forProg_parallelUnitary` — the **parallel disjoint-unitary rule**,
+* `validTot.forProg_parallelUnitary` — the **parallel disjoint-unitary rule**,
   our form of CoqQ's `AxV_UTFP`: over a duplicate-free list of cells the loop
   `for a in l do a *= U a` takes the product state `⊗ᵢ ψᵢ` to the product state
   with `U a` applied at every cell of `l`. `l.Nodup` **is** the pairwise
@@ -147,9 +147,9 @@ theorem adjoint_conj_outerLM_prodV (a : L) (U : UnitaryOp (EuclideanSpace ℂ (D
 one-cell gate `U` on the cell `a` sends `|⊗ᵢψᵢ⟩⟨⊗ᵢψᵢ|` to the same projector
 with the factor at `a` replaced by `U ψₐ`. `Dist(q̄)` is free for a one-cell
 register, so the transformer never falls into the `0` branch (V7). -/
-theorem DerivTot.unitary1_prodV (a : L) (U : UnitaryOp (EuclideanSpace ℂ (D a)))
+theorem validTot.unitary1_prodV (a : L) (U : UnitaryOp (EuclideanSpace ℂ (D a)))
     (ψ : ∀ i, EuclideanSpace ℂ (D i)) (hψ : ∀ i, ‖ψ i‖ = 1) :
-    DerivTot (σT := σT)
+    validTot (σT := σT)
       (Assn.ofState (prodV D (W := (univ : Finset L)) ψ) (norm_prodV_eq_one ψ hψ))
       (Prog.unitary1 (fun _ => a) fun _ => singleGate D a U)
       (Assn.ofState
@@ -158,8 +158,8 @@ theorem DerivTot.unitary1_prodV (a : L) (U : UnitaryOp (EuclideanSpace ℂ (D a)
             ((U : EuclideanSpace ℂ (D a) →ₗ[ℂ] EuclideanSpace ℂ (D a)) (ψ a))))
         (norm_prodV_eq_one _ (norm_update_eq_one a U ψ hψ))) := by
   have hinj : Function.Injective (fun _ : Fin 1 => a) := fun i j _ => Subsingleton.elim i j
-  refine DerivTot.conseq ?_
-    (DerivTot.unitary (fun _ (_ : Fin 1) => a) (fun _ => singleGate D a U) _)
+  refine validTot_conseq ?_
+    (validTot_unitary (fun _ (_ : Fin 1) => a) (fun _ => singleGate D a U) _)
     (Assn.le_refl' _)
   intro σ
   refine le_of_eq (Eq.symm (Eq.trans (Assn.unitaryPre_op_of_dist _ _ _ (σ := σ) hinj) ?_))
@@ -168,18 +168,18 @@ theorem DerivTot.unitary1_prodV (a : L) (U : UnitaryOp (EuclideanSpace ℂ (D a)
 
 /-! ## §4. The seq-unroll skeleton (CoqQ `AxV_UTFP_seq`) -/
 
-/-- **The `for`-loop rule of `QHL⁺_tot`**, in its purely structural form: if
-every body `C i` is derivable from the transformed postcondition `pre i B` for
-every `B`, then the `for` fold over the index list is derivable with the fold
+/-- **The `for`-loop rule of `Qhl⁺_tot`**, in its purely structural form: if
+every body `C i` is semantically valid from the transformed postcondition `pre i B` for
+every `B`, then the `for` fold over the index list is semantically valid with the fold
 of the transformers as precondition. This is the `\big[seqc_/skip_]` unrolling
 (`big_nil`/`big_cons`) that CoqQ's `AxV_UTFP_seq` performs, isolated from
 anything quantum: (Ax-Ski) at the empty list, (R-Seq) at a cons. -/
-theorem DerivTot.forProg {ι : Type*} {C : ι → Prog σT D}
+theorem validTot.forProg {ι : Type*} {C : ι → Prog σT D}
     {pre : ι → Assn σT D → Assn σT D}
-    (h : ∀ i B, DerivTot (pre i B) (C i) B) :
-    ∀ (l : List ι) (A : Assn σT D), DerivTot (l.foldr pre A) (Qhl.forProg l C) A
-  | [], A => DerivTot.skip A
-  | i :: l, A => DerivTot.seq (h i _) (DerivTot.forProg h l A)
+    (h : ∀ i B, validTot (pre i B) (C i) B) :
+    ∀ (l : List ι) (A : Assn σT D), validTot (l.foldr pre A) (Qhl.forProg l C) A
+  | [], A => validTot_skip A
+  | i :: l, A => validTot_seq (h i _) (validTot.forProg h l A)
 
 /-! ## §5. The parallel disjoint-unitary rule (CoqQ `AxV_UTFP`) -/
 
@@ -242,22 +242,22 @@ Generic in the world `L`, the cell-type family `D`, the gate family `U`, the
 state family `ψ` and the classical state space `σT`. The induction over the
 loop lives here and nowhere else: a consumer discharges its `for` loop with
 one application of this theorem. -/
-theorem DerivTot.forProg_parallelUnitary (l : List L) (hl : l.Nodup)
+theorem validTot.forProg_parallelUnitary (l : List L) (hl : l.Nodup)
     (U : ∀ a : L, UnitaryOp (EuclideanSpace ℂ (D a)))
     (ψ : ∀ a : L, EuclideanSpace ℂ (D a)) (hψ : ∀ a, ‖ψ a‖ = 1) :
-    DerivTot (σT := σT)
+    validTot (σT := σT)
       (Assn.ofState (prodV D (W := (univ : Finset L)) ψ) (norm_prodV_eq_one ψ hψ))
       (Qhl.forProg l fun a => Prog.unitary1 (fun _ => a) fun _ => singleGate D a (U a))
       (Assn.ofState (prodV D (W := (univ : Finset L)) (applyOn l U ψ))
         (norm_prodV_eq_one _ (norm_applyOn l U ψ hψ))) := by
   induction l generalizing ψ with
   | nil =>
-      exact DerivTot.conseq (Assn.le_refl' _) (DerivTot.skip _)
+      exact validTot_conseq (Assn.le_refl' _) (validTot_skip _)
         (Assn.ofState_le_ofState (congrArg (prodV D (W := (univ : Finset L))) (applyOn_nil U ψ)))
   | cons a l ih =>
       obtain ⟨ha, hl'⟩ := List.nodup_cons.mp hl
-      exact DerivTot.conseq (Assn.le_refl' _)
-        (DerivTot.seq (DerivTot.unitary1_prodV a (U a) ψ hψ)
+      exact validTot_conseq (Assn.le_refl' _)
+        (validTot_seq (validTot.unitary1_prodV a (U a) ψ hψ)
           (ih hl' _ (norm_update_eq_one a (U a) ψ hψ)))
         (Assn.ofState_le_ofState
           (congrArg (prodV D (W := (univ : Finset L))) (applyOn_cons ha U ψ)))

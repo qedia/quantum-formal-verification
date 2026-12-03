@@ -1,26 +1,12 @@
-import Qhl.Logic.Rules
+import Qhl.Logic.Assertion
 import Qhl.Program.StoreLens
 
 /-!
-# Subroutine reuse — world-embedding frame rule and store transport
+# World embeddings and store transport
 
-Route A of the QPE-readout plan.  Two derived rules:
-
-1. `DerivTot.embFrame_onReg` — a triple proved over a *small* world `L'`
-   transports along a cell embedding `emb : L' ↪ L` into a *large* world `L`,
-   framed by a fixed effect `R` on the unembedded cells.  The program
-   transport is `Prog.onReg`; the assertion transport is `Assn.embFrame`.
-2. `DerivTot.mapStore_pull` — a triple transports along a store lens
-   (`Prog.mapStore`, `Qhl/Program/StoreLens.lean`), assertions precomposing
-   with `l.get`.
-
-Both are proved by induction on the `DerivTot` derivation — no semantic
-detour, no new constructor, no axiom, nothing left open.  The cross-world
-reindexing
-facts feeding the atomic cases are §1b's C0 bridge (`liftF_embOp` /
-`liftF_embOp_univ`: the cylindrical extension commutes with the world
-embedding), its register instance C1 (`regLift_embRegister`), and the
-initialisation-channel instance C2 (`Assn.embFrame_initPre`).
+Effect identities for `Prog.onReg`, `Assn.embFrame`, and `Assn.pull`.
+The cross-world reindexing facts include cylindrical extension, register
+lifting, and initialization-channel transport.
 -/
 
 namespace Qhl
@@ -477,7 +463,7 @@ theorem injective_of_emb_comp {k : ℕ} {r : Fin k → L'}
 
 /-- A cast of the lifted operator is absorbed into the extension (proof
 irrelevance after `subst`). -/
-private theorem liftF_castF_arg {S T U : Finset L} (e : S = T) (hT : T ⊆ U)
+theorem liftF_castF_arg {S T U : Finset L} (e : S = T) (hT : T ⊆ U)
     (hS : S ⊆ U) (f : EndM D S) :
     liftF D hT (castF D e e f) = liftF D hS f := by
   subst e
@@ -747,48 +733,6 @@ theorem Assn.embFrame_initPre (A : Assn σT (fun i => D (emb i)))
     (outerLM (deltav (fun i => D (emb i)) (default : QIdx (fun i => D (emb i)) (S σ)))
       (deltav (fun i => D (emb i)) x)) (A.op σ) R).symm
 
-/-- **The derived frame rule for whole subprograms** — proved by induction on
-the `DerivTot` derivation, from the `DerivTot` constructors alone.  A triple
-over the small world `L'` transports along `emb : L' ↪ L` to the framed
-triple over the large world, with an arbitrary fixed effect `R` on the
-unembedded cells. -/
-theorem DerivTot.embFrame_onReg
-    {A B : Assn σT (fun i => D (emb i))} {S : Prog σT (fun i => D (emb i))}
-    (h : DerivTot A S B) :
-    DerivTot (A.embFrame R hR) (S.onReg emb) (B.embFrame R hR) := by
-  induction h generalizing R with
-  | skip A => exact DerivTot.skip _
-  | assign f A => exact DerivTot.assign (D := D) f (A.embFrame R hR)
-  | initProg S A =>
-      rw [Assn.embFrame_initPre (R := R) (hR := hR) emb A S]
-      exact DerivTot.initProg _ _
-  | unitary r U A =>
-      rw [Assn.embFrame_unitaryPre (R := R) (hR := hR) emb A r U]
-      exact DerivTot.unitary (D := D) (fun σ j => emb (r σ j)) U (A.embFrame R hR)
-  | measure r M upd A =>
-      rw [Assn.embFrame_measurePre (R := R) (hR := hR) emb A r M upd]
-      exact DerivTot.measure (D := D) (fun σ j => emb (r σ j)) M upd (A.embFrame R hR)
-  | seq h₁ h₂ ih₁ ih₂ => exact DerivTot.seq (ih₁ (R := R) (hR := hR)) (ih₂ (R := R) (hR := hR))
-  | cond h₁ h₀ ih₁ ih₀ =>
-      rw [Assn.embFrame_guard]
-      exact DerivTot.cond (ih₁ (R := R) (hR := hR)) (ih₀ (R := R) (hR := hR))
-  | whileLoop t hb ih =>
-      rw [Assn.embFrame_mandNot]
-      refine DerivTot.whileLoop t fun n => ?_
-      have h' := ih n (R := R) (hR := hR)
-      rw [Assn.embFrame_mask, Assn.embFrame_mand, Assn.embFrame_mask] at h'
-      exact h'
-  | whileLoopSource t hbound hInv hRank ihInv ihRank =>
-      rw [Assn.embFrame_mandNot, Assn.embFrame_mask]
-      refine DerivTot.whileLoopSource t hbound ?_ ?_
-      · simpa only [Assn.embFrame_mand, Assn.embFrame_mask] using ihInv (R := R) (hR := hR)
-      · intro z
-        simpa only [Assn.embFrame_mask, Assn.embFrame_one_one] using
-          ihRank z (R := 1) (hR := isEffect_one)
-  | conseq hle h hle' ih =>
-      exact DerivTot.conseq (Assn.embFrame_mono hle)
-        (ih (R := R) (hR := hR)) (Assn.embFrame_mono hle')
-
 end FrameRule
 
 /-! ## §6. Store transport along a lens -/
@@ -812,69 +756,6 @@ theorem Assn.pull_mono (g : σT' → σT) {A B : Assn σT D} (h : A ≤ B) :
 @[simp]
 theorem Assn.pull_op (g : σT' → σT) (A : Assn σT D) (σ' : σT') :
     (A.pull g).op σ' = A.op (g σ') := rfl
-
-/-- **The derived store-transport rule** — a triple transports along
-`Prog.mapStore` for any lawful lens (`get ∘ put = id`, the hypothesis the
-counted-while pullback also takes), assertions precomposing with `l.get`.
-Proved by induction on the derivation. -/
-theorem DerivTot.mapStore_pull (l : StoreLens σT' σT)
-    (hgp : ∀ σ' σ, l.get (l.put σ' σ) = σ)
-    {A B : Assn σT D} {P : Prog σT D} (h : DerivTot A P B) :
-    DerivTot (A.pull l.get) (P.mapStore l) (B.pull l.get) := by
-  induction h with
-  | skip A => exact DerivTot.skip _
-  | assign f A =>
-      have heq : (A.comp f).pull l.get
-          = (A.pull l.get).comp fun σ' => l.put σ' (f (l.get σ')) :=
-        Assn.ext (funext fun σ' => by
-          rw [Assn.pull_op, Assn.comp_op, Assn.comp_op, Assn.pull_op, hgp])
-      rw [heq]
-      exact DerivTot.assign (D := D) (fun σ' => l.put σ' (f (l.get σ'))) (A.pull l.get)
-  | initProg S A =>
-      exact DerivTot.initProg (D := D) (fun σ' => S (l.get σ')) (A.pull l.get)
-  | unitary r U A =>
-      have heq : (A.unitaryPre r U).pull l.get
-          = (A.pull l.get).unitaryPre (fun σ' => r (l.get σ'))
-              fun σ' => U (l.get σ') := by
-        refine Assn.ext (funext fun σ' => ?_)
-        by_cases hi : Function.Injective (r (l.get σ'))
-        · rw [Assn.pull_op, Assn.unitaryPre_op_of_dist A r U hi,
-            Assn.unitaryPre_op_of_dist (A.pull l.get) (fun σ' => r (l.get σ'))
-              (fun σ' => U (l.get σ')) (σ := σ') hi, Assn.pull_op]
-        · rw [Assn.pull_op, Assn.unitaryPre_op_of_not_dist A r U hi,
-            Assn.unitaryPre_op_of_not_dist (A.pull l.get) (fun σ' => r (l.get σ'))
-              (fun σ' => U (l.get σ')) (σ := σ') hi]
-      rw [heq]
-      exact DerivTot.unitary (D := D) (fun σ' => r (l.get σ'))
-        (fun σ' => U (l.get σ')) (A.pull l.get)
-  | measure r M upd A =>
-      have heq : (A.measurePre r M upd).pull l.get
-          = (A.pull l.get).measurePre (fun σ' => r (l.get σ'))
-              (fun σ' => M (l.get σ')) fun i σ' => l.put σ' (upd i (l.get σ')) := by
-        refine Assn.ext (funext fun σ' => ?_)
-        by_cases hi : Function.Injective (r (l.get σ'))
-        · rw [Assn.pull_op, Assn.measurePre_op_of_dist A r M upd hi,
-            Assn.measurePre_op_of_dist (A.pull l.get) (fun σ' => r (l.get σ'))
-              (fun σ' => M (l.get σ')) (fun i σ' => l.put σ' (upd i (l.get σ')))
-              (σ := σ') hi]
-          exact Finset.sum_congr rfl fun i _ => by rw [Assn.pull_op, hgp]
-        · rw [Assn.pull_op, Assn.measurePre_op_of_not_dist A r M upd hi,
-            Assn.measurePre_op_of_not_dist (A.pull l.get) (fun σ' => r (l.get σ'))
-              (fun σ' => M (l.get σ')) (fun i σ' => l.put σ' (upd i (l.get σ')))
-              (σ := σ') hi]
-      rw [heq]
-      exact DerivTot.measure (D := D) (fun σ' => r (l.get σ')) (fun σ' => M (l.get σ'))
-        (fun i σ' => l.put σ' (upd i (l.get σ'))) (A.pull l.get)
-  | seq h₁ h₂ ih₁ ih₂ => exact DerivTot.seq ih₁ ih₂
-  | cond h₁ h₀ ih₁ ih₀ => exact DerivTot.cond ih₁ ih₀
-  | whileLoop t hb ih =>
-      exact DerivTot.whileLoop (fun σ' => t (l.get σ')) fun n => ih n
-  | @whileLoopSource b A φ P t hbound hInv hRank ihInv ihRank =>
-      exact DerivTot.whileLoopSource (A := A.pull l.get) (b := fun σ => b (l.get σ))
-        (fun σ' => t (l.get σ'))
-        (fun σ' hφ => hbound (l.get σ') hφ) ihInv ihRank
-  | conseq hle h hle' ih =>
-      exact DerivTot.conseq (Assn.pull_mono l.get hle) ih (Assn.pull_mono l.get hle')
 
 end StorePull
 

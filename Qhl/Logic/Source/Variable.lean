@@ -69,20 +69,20 @@ variable {σT V : Type*}
 
 /-- Semantic interpretation of a variable being absent from the classical and
 quantum assertion: writing it changes neither truth nor domain nor on-domain effect. -/
-def SourceAssertion.FreshFor (A : SourceAssertion σT D) (y : SourceVariable σT V) : Prop :=
+def CQAssertion.FreshFor (A : CQAssertion σT D) (y : SourceVariable σT V) : Prop :=
   ∀ v σ, (A.classical (y.set v σ) ↔ A.classical σ) ∧
     (A.defined (y.set v σ) ↔ A.defined σ) ∧
     (A.defined σ → A.quantum.op (y.set v σ) = A.quantum.op σ)
 
 /-- Extend an assertion by an unused product component. -/
-def SourceAssertion.withGhost (A : SourceAssertion σT D) (V : Type*) :
-    SourceAssertion (σT × V) D where
+def CQAssertion.withGhost (A : CQAssertion σT D) (V : Type*) :
+    CQAssertion (σT × V) D where
   classical σ := A.classical σ.1
   defined σ := A.defined σ.1
   quantum := ⟨fun σ => A.quantum.op σ.1, fun σ => A.quantum.isEffect σ.1⟩
 
 /-- The added product component is fresh for the extended assertion. -/
-theorem SourceAssertion.withGhost_fresh (A : SourceAssertion σT D) (V : Type*) :
+theorem CQAssertion.withGhost_fresh (A : CQAssertion σT D) (V : Type*) :
     (A.withGhost V).FreshFor SourceVariable.snd :=
   fun _ _ => ⟨Iff.rfl, Iff.rfl, fun _ => rfl⟩
 

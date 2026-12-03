@@ -11,19 +11,19 @@ variable {D : L → Type*} [∀ i, Fintype (D i)] [∀ i, DecidableEq (D i)]
 variable [∀ i, Inhabited (D i)]
 variable {σT : Type*}
 
-namespace SourceAssertion
+namespace CQAssertion
 
 /-- The interpreted compound precondition is bounded by the weighted sum of
 individually masked child effects. The child classical fields play no role. -/
 theorem kraus_toAssn_op_le_sum_mask {ι : Type*} [Fintype ι]
-    (φ : σT → Prop) (A : ι → SourceAssertion σT D)
+    (φ : σT → Prop) (A : ι → CQAssertion σT D)
     (K : σT → ι → EndM D (univ : Finset L))
-    (hK : ∀ σ, ∑ i, LinearMap.adjoint (K σ i) ∘ₗ K σ i = 1) (σ : σT) :
-    (kraus φ A K hK).toAssn.op σ ≤
+    (hK : ∀ σ, ∑ i, LinearMap.adjoint (K σ i) ∘ₗ K σ i ≤ 1) (σ : σT) :
+    (krausSubnormalized φ A K hK).toAssn.op σ ≤
       ∑ i, LinearMap.adjoint (K σ i) ∘ₗ
         ((A i).quantum.mask fun τ => φ τ ∧ (A i).defined τ).op σ ∘ₗ K σ i := by
   classical
-  change ((kraus φ A K hK).quantum.mask
+  change ((krausSubnormalized φ A K hK).quantum.mask
     (fun τ => φ τ ∧ ∀ i, (A i).defined τ)).op σ ≤ _
   by_cases hφ : φ σ
   · by_cases hd : ∀ i, (A i).defined σ
@@ -62,16 +62,16 @@ theorem kraus_toAssn_op_le_sum_mask {ι : Type*} [Fintype ι]
 /-- Under a common classical condition, pairwise agreement of all child domains
 makes interpretation of a source Kraus combination commute with the weighted sum. -/
 theorem kraus_toAssn_op_eq_sum_mask_of_domains {ι : Type*} [Fintype ι]
-    (ψ : σT → Prop) (B : ι → SourceAssertion σT D)
+    (ψ : σT → Prop) (B : ι → CQAssertion σT D)
     (K : σT → ι → EndM D (univ : Finset L))
-    (hK : ∀ σ, ∑ i, LinearMap.adjoint (K σ i) ∘ₗ K σ i = 1)
+    (hK : ∀ σ, ∑ i, LinearMap.adjoint (K σ i) ∘ₗ K σ i ≤ 1)
     (hdom : ∀ σ, ψ σ → ∀ i j, (B i).defined σ ↔ (B j).defined σ)
     (σ : σT) :
-    (kraus ψ B K hK).toAssn.op σ =
+    (krausSubnormalized ψ B K hK).toAssn.op σ =
       ∑ i, LinearMap.adjoint (K σ i) ∘ₗ
         ((B i).quantum.mask fun τ => ψ τ ∧ (B i).defined τ).op σ ∘ₗ K σ i := by
   classical
-  change ((kraus ψ B K hK).quantum.mask
+  change ((krausSubnormalized ψ B K hK).quantum.mask
     (fun τ => ψ τ ∧ ∀ i, (B i).defined τ)).op σ = _
   by_cases hψ : ψ σ
   · by_cases hd : ∀ i, (B i).defined σ
@@ -109,17 +109,17 @@ theorem kraus_toAssn_op_eq_sum_mask_of_domains {ι : Type*} [Fintype ι]
 /-- Total child definedness under the postcondition is sufficient for the
 common-domain equality. -/
 theorem kraus_toAssn_op_eq_sum_mask_of_defined {ι : Type*} [Fintype ι]
-    (ψ : σT → Prop) (B : ι → SourceAssertion σT D)
+    (ψ : σT → Prop) (B : ι → CQAssertion σT D)
     (K : σT → ι → EndM D (univ : Finset L))
-    (hK : ∀ σ, ∑ i, LinearMap.adjoint (K σ i) ∘ₗ K σ i = 1)
+    (hK : ∀ σ, ∑ i, LinearMap.adjoint (K σ i) ∘ₗ K σ i ≤ 1)
     (hdef : ∀ σ, ψ σ → ∀ i, (B i).defined σ) (σ : σT) :
-    (kraus ψ B K hK).toAssn.op σ =
+    (krausSubnormalized ψ B K hK).toAssn.op σ =
       ∑ i, LinearMap.adjoint (K σ i) ∘ₗ
         ((B i).quantum.mask fun τ => ψ τ ∧ (B i).defined τ).op σ ∘ₗ K σ i := by
   apply kraus_toAssn_op_eq_sum_mask_of_domains ψ B K hK
   intro τ hψ i j
   exact iff_of_true (hdef τ hψ i) (hdef τ hψ j)
 
-end SourceAssertion
+end CQAssertion
 
 end Qhl
